@@ -44,6 +44,7 @@
 #define FM_AUTO_LAND_SPEED_MPS ((float)CONFIG_FLIGHT_MODE_AUTO_LAND_SPEED_CMS / 100.0f)
 #define FM_LINK_TIMEOUT_MS ((uint32_t)CONFIG_FLIGHT_MODE_LINK_LOSS_TIMEOUT_MS)
 #define FM_SENSOR_TIMEOUT_MS ((uint32_t)CONFIG_FLIGHT_MODE_SENSOR_LOSS_TIMEOUT_MS)
+#define FM_TAKEOFF_GRACE_MS ((uint32_t)CONFIG_FLIGHT_MODE_TAKEOFF_GRACE_MS)
 #define FM_OPEN_LOOP_TIMEOUT_MS ((uint32_t)CONFIG_FLIGHT_MODE_AUTO_LAND_OPEN_LOOP_MS)
 
 static const char *TAG = "FLIGHT_MODE";
@@ -63,12 +64,15 @@ typedef struct {
     bool assisted_active;
     bool sensor_bad;
     uint32_t sensor_bad_since_ms;
+    uint32_t sensor_grace_until_ms;
     uint32_t last_stick_ms;
     flight_sticks_t sticks;
     state_t last_state;
     bool tof_valid;
     float tof_m;
     bool flow_valid;
+    bool tof_present;
+    bool flow_present;
     float x_target;
     float y_target;
     float z_target;
@@ -146,7 +150,33 @@ static bool sticks_valid_for_arm(flight_mode_id_t mode, const flight_sticks_t *s
            fabsf(s->yaw) <= FM_ARM_DEADBAND;
 }
 
-static bool sensors_ok_for_mode_locked(flight_mode_id_t mode)
+static bool sensors_present_for_mode_locked(flight_mode_id_t mode)
+{
+    if (mode == FLIGHT_MODE_ANGLE) {
+        return true;
+    }
+    if (!s_fm.tof_present) {
+        return false;
+    }
+    if (mode == FLIGHT_MODE_POSITION && !s_fm.flow_present) {
+        return false;
+    }
+    return true;
+}
+
+static const char *sensor_absent_reason_locked(flight_mode_id_t mode)
+{
+    if (mode == FLIGHT_MODE_HEIGHT) {
+        return s_fm.tof_present ? "" : "tof_not_detected";
+    }
+    if (mode == FLIGHT_MODE_POSITION) {
+        if (!s_fm.tof_present) return "tof_not_detected";
+        if (!s_fm.flow_present) return "flow_not_detected";
+    }
+    return "";
+}
+
+static bool sensors_valid_for_mode_locked(flight_mode_id_t mode)
 {
     if (mode == FLIGHT_MODE_ANGLE) {
         return true;
@@ -160,16 +190,9 @@ static bool sensors_ok_for_mode_locked(flight_mode_id_t mode)
     return true;
 }
 
-static const char *sensor_reason_locked(flight_mode_id_t mode)
+static uint32_t takeoff_grace_until(uint32_t now)
 {
-    if (mode == FLIGHT_MODE_HEIGHT) {
-        return s_fm.tof_valid ? "" : "tof_unavailable";
-    }
-    if (mode == FLIGHT_MODE_POSITION) {
-        if (!s_fm.tof_valid) return "tof_unavailable";
-        if (!s_fm.flow_valid) return "flow_unavailable";
-    }
-    return "";
+    return now + FM_TAKEOFF_GRACE_MS;
 }
 
 static void start_auto_land_locked(flight_land_reason_t reason, uint32_t now)
@@ -186,6 +209,8 @@ static void start_auto_land_locked(flight_land_reason_t reason, uint32_t now)
     s_fm.auto_land_open_loop = false;
     s_fm.touchdown_tracking = false;
     s_fm.touchdown_since_ms = 0;
+    s_fm.sensor_bad = false;
+    s_fm.sensor_grace_until_ms = 0;
     s_fm.yaw_target_deg = wrap_deg(s_fm.last_state.attitude.yaw);
     ESP_LOGW(TAG, "Auto-land started (reason=%d)", (int)reason);
 }
@@ -199,6 +224,8 @@ static void complete_auto_land_locked(void)
     s_fm.assisted_active = false;
     s_fm.flying = false;
     s_fm.touchdown_tracking = false;
+    s_fm.sensor_bad = false;
+    s_fm.sensor_grace_until_ms = 0;
     s_fm.z_target = clampf(s_fm.last_state.position.z, 0.0f, FM_HEIGHT_MAX_M);
     ESP_LOGW(TAG, "Auto-land complete; motors locked");
 }
@@ -451,8 +478,10 @@ static void flight_mode_task(void *arg)
     while (1) {
         state_t st;
         bool st_valid = stabilizerGetState(&st);
+        bool tof_present = zRanger2IsPresent();
         bool tof_valid = zRanger2IsValid();
         float tof_m = zRanger2GetRangeM();
+        bool flow_present = flowdeck2IsPresent();
         bool flow_valid = flowdeck2IsValid();
         uint32_t now = now_ms();
         uint32_t dt_ms = now - last_loop_ms;
@@ -472,8 +501,10 @@ static void flight_mode_task(void *arg)
             s_fm.state_valid = true;
         }
         s_fm.ready = s_fm.state_valid;
+        s_fm.tof_present = tof_present;
         s_fm.tof_valid = tof_valid;
         s_fm.tof_m = tof_m;
+        s_fm.flow_present = flow_present;
         s_fm.flow_valid = flow_valid;
 
         if (!s_fm.armed) {
@@ -481,6 +512,7 @@ static void flight_mode_task(void *arg)
             s_fm.assisted_active = false;
             s_fm.flying = false;
             s_fm.sensor_bad = false;
+            s_fm.sensor_grace_until_ms = 0;
             sp_zero(&sp);
         } else {
             uint32_t hb_age = now - s_fm.last_stick_ms;
@@ -490,19 +522,28 @@ static void flight_mode_task(void *arg)
 
             if (!s_fm.auto_land) {
                 if (s_fm.mode != FLIGHT_MODE_ANGLE) {
-                    bool ok = sensors_ok_for_mode_locked(s_fm.mode);
-                    if (!ok) {
+                    bool sensor_valid = sensors_valid_for_mode_locked(s_fm.mode);
+                    if (sensor_valid) {
+                        s_fm.sensor_bad = false;
+                        s_fm.sensor_grace_until_ms = 0;
+                    } else if (s_fm.sensor_grace_until_ms != 0) {
+                        s_fm.sensor_bad = false;
+                        if ((int32_t)(now - s_fm.sensor_grace_until_ms) >= 0) {
+                            s_fm.sensor_grace_until_ms = 0;
+                            ESP_LOGW(TAG, "Takeoff grace expired; sensor still invalid");
+                            start_auto_land_locked(FLIGHT_LAND_REASON_SENSOR, now);
+                        }
+                    } else {
                         if (!s_fm.sensor_bad) {
                             s_fm.sensor_bad = true;
                             s_fm.sensor_bad_since_ms = now;
                         } else if ((now - s_fm.sensor_bad_since_ms) >= FM_SENSOR_TIMEOUT_MS) {
                             start_auto_land_locked(FLIGHT_LAND_REASON_SENSOR, now);
                         }
-                    } else {
-                        s_fm.sensor_bad = false;
                     }
                 } else {
                     s_fm.sensor_bad = false;
+                    s_fm.sensor_grace_until_ms = 0;
                 }
             }
 
@@ -515,11 +556,8 @@ static void flight_mode_task(void *arg)
 
             if (!s_fm.armed) {
                 s_fm.flying = false;
-            } else if (s_fm.mode == FLIGHT_MODE_ANGLE) {
-                s_fm.flying = s_fm.last_state.position.z > FM_GROUND_Z_M;
             } else {
-                s_fm.flying = s_fm.assisted_active ||
-                              s_fm.last_state.position.z > FM_GROUND_Z_M;
+                s_fm.flying = s_fm.last_state.position.z > FM_GROUND_Z_M;
             }
         }
         send_setpoint = s_fm.armed;
@@ -527,8 +565,8 @@ static void flight_mode_task(void *arg)
         fm_unlock();
 
         if (ready_now && !logged_ready) {
-            ESP_LOGI(TAG, "Ready: tof_valid=%d flow_valid=%d tof=%.3f m state_z=%.3f m",
-                     (int)tof_valid, (int)flow_valid, tof_m,
+            ESP_LOGI(TAG, "Ready: tof_present=%d tof_valid=%d flow_present=%d flow_valid=%d tof=%.3f m state_z=%.3f m",
+                     (int)tof_present, (int)tof_valid, (int)flow_present, (int)flow_valid, tof_m,
                      (double)st.position.z);
             logged_ready = true;
         }
@@ -578,8 +616,8 @@ bool flight_mode_set_mode(flight_mode_id_t mode, const char **reason)
         ok = false;
     } else if (mode == s_fm.mode) {
         ok = true;
-    } else if (!sensors_ok_for_mode_locked(mode)) {
-        why = sensor_reason_locked(mode);
+    } else if (!sensors_present_for_mode_locked(mode)) {
+        why = sensor_absent_reason_locked(mode);
         ok = false;
     } else {
         bool was_angle = (s_fm.mode == FLIGHT_MODE_ANGLE);
@@ -591,6 +629,7 @@ bool flight_mode_set_mode(flight_mode_id_t mode, const char **reason)
         s_fm.touchdown_tracking = false;
         if (mode == FLIGHT_MODE_ANGLE) {
             s_fm.assisted_active = false;
+            s_fm.sensor_grace_until_ms = 0;
         } else {
             if (!was_assisted) {
                 s_fm.x_target = clampf(st.position.x,
@@ -613,6 +652,12 @@ bool flight_mode_set_mode(flight_mode_id_t mode, const char **reason)
                 }
                 s_fm.z_target = clampf(s_fm.z_target, 0.0f, FM_HEIGHT_MAX_M);
                 s_fm.assisted_active = true;
+            }
+            if (s_fm.armed && !sensors_valid_for_mode_locked(mode)) {
+                s_fm.sensor_grace_until_ms = takeoff_grace_until(now_ms());
+                ESP_LOGI(TAG, "Takeoff grace %u ms (sensor not valid yet)", (unsigned)FM_TAKEOFF_GRACE_MS);
+            } else {
+                s_fm.sensor_grace_until_ms = 0;
             }
         }
         ESP_LOGI(TAG, "Mode -> %s", flight_mode_id_name(mode));
@@ -639,8 +684,8 @@ bool flight_mode_unlock(const char **reason)
         why = "auto_land";
         ok = false;
     } else if (!s_fm.armed) {
-        if (!sensors_ok_for_mode_locked(s_fm.mode)) {
-            why = sensor_reason_locked(s_fm.mode);
+        if (!sensors_present_for_mode_locked(s_fm.mode)) {
+            why = sensor_absent_reason_locked(s_fm.mode);
             ok = false;
         } else if (!s_fm.sticks_received) {
             why = "no_stick_input";
@@ -658,13 +703,20 @@ bool flight_mode_unlock(const char **reason)
             s_fm.flying = false;
             s_fm.sensor_bad = false;
             s_fm.touchdown_tracking = false;
+            s_fm.sensor_grace_until_ms = 0;
             s_fm.z_target = clampf(s_fm.last_state.position.z, 0.0f, FM_HEIGHT_MAX_M);
             s_fm.x_target = s_fm.last_state.position.x;
             s_fm.y_target = s_fm.last_state.position.y;
             s_fm.origin_x = s_fm.last_state.position.x;
             s_fm.origin_y = s_fm.last_state.position.y;
             s_fm.yaw_target_deg = wrap_deg(s_fm.last_state.attitude.yaw);
-            s_fm.last_stick_ms = now_ms();
+            uint32_t now = now_ms();
+            s_fm.last_stick_ms = now;
+            if (s_fm.mode != FLIGHT_MODE_ANGLE && !sensors_valid_for_mode_locked(s_fm.mode)) {
+                s_fm.sensor_grace_until_ms = takeoff_grace_until(now);
+                ESP_LOGI(TAG, "Takeoff grace %u ms (sensor not valid yet)",
+                         (unsigned)FM_TAKEOFF_GRACE_MS);
+            }
             ESP_LOGI(TAG, "Unlocked (mode=%s)", flight_mode_id_name(s_fm.mode));
         }
     }
@@ -686,6 +738,7 @@ void flight_mode_lock(void)
     s_fm.assisted_active = false;
     s_fm.flying = false;
     s_fm.sensor_bad = false;
+    s_fm.sensor_grace_until_ms = 0;
     s_fm.touchdown_tracking = false;
     s_fm.land_reason = FLIGHT_LAND_REASON_NONE;
     s_fm.z_target = clampf(s_fm.last_state.position.z, 0.0f, FM_HEIGHT_MAX_M);
@@ -791,6 +844,8 @@ void flight_mode_get_status(flight_mode_status_t *out)
     out->ready = s_fm.ready;
     out->tof_valid = s_fm.tof_valid;
     out->flow_valid = s_fm.flow_valid;
+    out->tof_present = s_fm.tof_present;
+    out->flow_present = s_fm.flow_present;
     out->roll_deg = s_fm.last_state.attitude.roll;
     out->pitch_deg = s_fm.last_state.attitude.pitch;
     out->yaw_deg = s_fm.last_state.attitude.yaw;

@@ -115,6 +115,7 @@ code{font-family:var(--mono);font-size:.92em}
 .chip{display:inline-flex;align-items:center;justify-content:center;gap:3px;min-width:56px;font-size:9px;font-weight:800;letter-spacing:.02em;padding:2px 5px;border-radius:999px;border:1px solid var(--line);background:rgba(255,255,255,.02);color:var(--muted);white-space:nowrap}
 .chip .dot{width:5px;height:5px;border-radius:50%;background:currentColor;opacity:.9}
 .chip.ok{color:#6ee7b7;border-color:rgba(52,211,153,.4);background:rgba(52,211,153,.08)}
+.chip.warn{color:#fde68a;border-color:rgba(251,191,36,.45);background:rgba(245,158,11,.1)}
 .chip.bad{color:#fca5a5;border-color:rgba(248,113,113,.45);background:rgba(239,68,68,.1)}
 .chip.idle{color:var(--dim)}
 .chip.stale{opacity:.55}
@@ -420,7 +421,7 @@ code{font-family:var(--mono);font-size:.92em}
       <div class="cell" title="Relative position Y (m)"><span class="k">Y (m)</span><span class="v" id="vY">—</span></div>
       <div class="cell" title="Relative position Z / height (m); ToF (m) is measured height"><span class="k">Height Z (m)</span><span class="v" id="vZ">—</span></div>
       <div class="cell" title="Time-of-flight measured height (m)"><span class="k">ToF (m)</span><span class="v" id="vTof">—</span></div>
-      <div class="cell span2" title="Sensor validity required for Height (ToF) and Absolute Position (ToF + flow)"><span class="k">Sensors (ToF / Flow)</span><span class="v" id="vSensors">—</span></div>
+      <div class="cell span2" title="Sensor validity; hardware presence gates Height/Position, invalid readings use takeoff grace then force-land"><span class="k">Sensors (ToF / Flow)</span><span class="v" id="vSensors">—</span></div>
       <div class="cell span2" title="Velocity x / y / z (m/s); shows — when firmware omits the fields"><span class="k">Velocity x / y / z (m/s)</span><span class="v" id="vVel">—</span></div>
     </div>
   </section>
@@ -447,9 +448,11 @@ code{font-family:var(--mono);font-size:.92em}
     <h3>Modes</h3>
     <ul>
       <li><b>Angle</b> — manual roll/pitch angle and direct thrust; no ToF or flow required.</li>
-      <li><b>Height</b> — ToF altitude hold; throttle centered = hold, up/down changes height, release holds. Needs valid <b>ToF</b>.</li>
-      <li><b>Absolute Position</b> — ToF + flow latched X/Y hold; sticks request velocity, release holds position; yaw centered = heading hold. Needs valid <b>ToF and flow</b>.</li>
-      <li>Assisted modes are disabled while their sensors are invalid or unknown. The firmware remains authoritative and may reject a switch.</li>
+      <li><b>Height</b> — ToF altitude hold; throttle centered = hold, up/down changes height, release holds. Needs <b>ToF hardware detected</b>.</li>
+      <li><b>Absolute Position</b> — ToF + flow latched X/Y hold; sticks request velocity, release holds position; yaw centered = heading hold. Needs <b>ToF and flow hardware detected</b>.</li>
+      <li>Assisted modes are disabled only when required sensor hardware is not detected (missing, disconnected or failed). A temporarily invalid reading does not disable the mode: firmware allows a short takeoff grace to acquire ToF/flow, then force-lands if the reading is still invalid. The firmware remains authoritative and may reject a switch.</li>
+      <li>ToF needs a matte, diffuse surface; polished, very dark or transparent floors may read invalid. Angle mode does not use ToF or flow.</li>
+      <li>Sensor chips: <b>OK</b> = valid reading; <b>WARN</b> = hardware detected but reading currently invalid (takeoff grace; force-land if it persists); <b>FAIL</b> = hardware not detected (assisted mode gated).</li>
     </ul>
 
     <h3>Arm — Unlock / Lock</h3>
@@ -502,6 +505,8 @@ code{font-family:var(--mono);font-size:.92em}
     throttle_low_and_sticks_center: 'lower throttle to bottom and center sticks',
     sticks_center: 'center both sticks first',
     tof_unavailable: 'ToF sensor unavailable',
+    tof_not_detected: 'ToF hardware not detected',
+    flow_not_detected: 'flow hardware not detected',
     flow_unavailable: 'flow sensor unavailable'
   };
   var KEYMAP = { KeyW: 'w', KeyS: 's', KeyA: 'a', KeyD: 'd', ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
@@ -542,6 +547,7 @@ code{font-family:var(--mono);font-size:.92em}
     mode: null, armed: null, auto_land: null, land_reason: null,
     text_api_killed: null, text_api_session_active: null,
     flying: null, ready: null, tof_valid: null, flow_valid: null,
+    tof_present: null, flow_present: null,
     roll: null, pitch: null, yaw: null, x: null, y: null, z: null,
     vx: null, vy: null, vz: null, tof: null, max_height_m: null,
     heartbeat_age_ms: null, heartbeat_ok: null
@@ -582,17 +588,22 @@ code{font-family:var(--mono);font-size:.92em}
   }
 
   // ---------- mode availability & descriptions ----------
+  function sensorPresent(present, valid) {
+    if (present === true) return true;
+    if (present === false) return false;
+    return valid === true; /* legacy firmware without presence fields */
+  }
   function isModeAvailable(m) {
     if (m === 0) return true;
-    if (m === 1) return st.tof_valid === true;
-    if (m === 2) return st.tof_valid === true && st.flow_valid === true;
+    if (m === 1) return sensorPresent(st.tof_present, st.tof_valid);
+    if (m === 2) return sensorPresent(st.tof_present, st.tof_valid) && sensorPresent(st.flow_present, st.flow_valid);
     return false;
   }
   function modeUnavailableWhy(m) {
-    if (m === 1) return st.tof_valid === false ? 'ToF invalid' : 'ToF status unknown';
+    if (m === 1) return st.tof_present === false ? 'ToF hardware not detected' : 'ToF status unknown';
     if (m === 2) {
-      if (st.tof_valid === false) return 'ToF invalid';
-      if (st.flow_valid === false) return 'flow invalid';
+      if (st.tof_present === false) return 'ToF hardware not detected';
+      if (st.flow_present === false) return 'flow hardware not detected';
       return 'ToF/flow status unknown';
     }
     return '';
@@ -673,8 +684,10 @@ code{font-family:var(--mono);font-size:.92em}
     if (st.auto_land === true) return { text: 'Auto-land active — Lock only until state clears.', kind: 'warn' };
     var gate = stickGate();
     if (!gate.ok) return { text: gate.text, kind: 'warn' };
-    if (mode === 1 && st.tof_valid !== true) return { text: 'ToF invalid — Height mode cannot arm.', kind: 'warn' };
-    if (mode === 2 && !(st.tof_valid === true && st.flow_valid === true)) return { text: 'ToF/flow invalid — Absolute Position cannot arm.', kind: 'warn' };
+    if (mode === 1 && st.tof_present === false) return { text: 'ToF hardware not detected — Height mode unavailable.', kind: 'error' };
+    if (mode === 2 && (st.tof_present === false || st.flow_present === false)) return { text: 'ToF/flow hardware not detected — Absolute Position unavailable.', kind: 'error' };
+    if (mode === 1 && st.tof_valid !== true) return { text: 'ToF reading invalid — takeoff grace active; firmware force-lands if not acquired.', kind: 'warn' };
+    if (mode === 2 && !(st.tof_valid === true && st.flow_valid === true)) return { text: 'ToF/flow reading invalid — takeoff grace active; firmware force-lands if not acquired.', kind: 'warn' };
     if (st.heartbeat_ok === false) {
       if (st.heartbeat_age_ms === null || st.heartbeat_age_ms >= 60000) return { text: 'Waiting for first heartbeat…', kind: 'info' };
       return { text: 'Heartbeat unhealthy — Unlock may be refused.', kind: 'warn' };
@@ -928,6 +941,8 @@ code{font-family:var(--mono);font-size:.92em}
     st.ready = toBool(msg.ready);
     st.tof_valid = toBool(msg.tof_valid);
     st.flow_valid = toBool(msg.flow_valid);
+    st.tof_present = toBool(msg.tof_present);
+    st.flow_present = toBool(msg.flow_present);
     st.roll = toNum(msg.roll);
     st.pitch = toNum(msg.pitch);
     st.yaw = toNum(msg.yaw);
@@ -1112,15 +1127,25 @@ code{font-family:var(--mono);font-size:.92em}
       setText(el.bannerText, text);
     }
   }
-  function renderChip(chip, textEl, name, valid) {
-    var kind, label;
-    if (valid === true) { kind = 'ok'; label = name + ' OK'; }
-    else if (valid === false) { kind = 'bad'; label = name + ' FAIL'; }
-    else { kind = 'idle'; label = name + ' —'; }
+  function sensorState(present, valid) {
+    if (present === false) return 'fail';
+    if (valid === true) return 'ok';
+    if (valid === false) return 'warn';
+    return 'unknown';
+  }
+  function sensorText(state) {
+    return state === 'ok' ? 'OK' : state === 'warn' ? 'WARN' : state === 'fail' ? 'FAIL' : '—';
+  }
+  function renderChip(chip, textEl, name, valid, present) {
+    var state = sensorState(present, valid);
+    var kind = state === 'ok' ? 'ok' : state === 'warn' ? 'warn' : state === 'fail' ? 'bad' : 'idle';
+    var label = name + ' ' + sensorText(state);
     var want = 'chip ' + kind + (isLive() ? '' : ' stale');
     if (chip.className !== want) chip.className = want;
     setText(textEl, label);
-    chip.title = name + ' sensor ' + (valid === true ? 'valid' : valid === false ? 'invalid' : 'status unknown');
+    chip.title = state === 'fail' ? name + ' sensor hardware not detected'
+      : state === 'warn' ? name + ' reading invalid (takeoff grace; force-land if it persists)'
+      : state === 'ok' ? name + ' reading valid' : name + ' sensor status unknown';
   }
   function renderModes() {
     var ready = controlReady();
@@ -1146,8 +1171,8 @@ code{font-family:var(--mono);font-size:.92em}
       var sub = btn.querySelector('.mode-sub');
       if (sub) setText(sub, ok ? MODE_SUB[m] : 'unavailable');
     }
-    renderChip(el.tofChip, el.tofChipText, 'ToF', st.tof_valid);
-    renderChip(el.flowChip, el.flowChipText, 'Flow', st.flow_valid);
+    renderChip(el.tofChip, el.tofChipText, 'ToF', st.tof_valid, st.tof_present);
+    renderChip(el.flowChip, el.flowChipText, 'Flow', st.flow_valid, st.flow_present);
     setText(el.modeDesc, modeDescription());
   }
   function renderSticks() {
@@ -1247,12 +1272,15 @@ code{font-family:var(--mono);font-size:.92em}
     setVal(el.vZ, fnum(st.z, 2), '');
     setVal(el.vTof, fnum(st.tof, 2), '');
 
-    var tofTxt = st.tof_valid === true ? 'OK' : (st.tof_valid === false ? 'FAIL' : '—');
-    var flowTxt = st.flow_valid === true ? 'OK' : (st.flow_valid === false ? 'FAIL' : '—');
+    var tofState = sensorState(st.tof_present, st.tof_valid);
+    var flowState = sensorState(st.flow_present, st.flow_valid);
+    var tofTxt = sensorText(tofState);
+    var flowTxt = sensorText(flowState);
     var sensorCls = 'dim';
-    if (st.tof_valid === true && st.flow_valid === true) sensorCls = 'ok';
-    else if (st.tof_valid === false || st.flow_valid === false) sensorCls = 'bad';
-    else if (st.tof_valid !== null || st.flow_valid !== null) sensorCls = 'warn';
+    if (tofState === 'ok' && flowState === 'ok') sensorCls = 'ok';
+    else if (tofState === 'fail' || flowState === 'fail') sensorCls = 'bad';
+    else if (tofState === 'warn' || flowState === 'warn') sensorCls = 'warn';
+    else if (tofState !== 'unknown' || flowState !== 'unknown') sensorCls = 'warn';
     setVal(el.vSensors, 'ToF ' + tofTxt + ' · Flow ' + flowTxt, sensorCls);
 
     if (st.vx === null && st.vy === null && st.vz === null) setVal(el.vVel, '—', 'dim');

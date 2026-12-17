@@ -114,18 +114,18 @@ static struct this_s this = {
 
   .pidX = {
     .init = {
-      .kp = 1.9f,
-      .ki = 0.1f,
-      .kd = 0,
+      .kp = 2.2f,
+      .ki = 0.15f,
+      .kd = 0.25f,
     },
     .pid.dt = DT,
   },
 
   .pidY = {
     .init = {
-      .kp = 1.9f,
-      .ki = 0.1f,
-      .kd = 0,
+      .kp = 2.2f,
+      .ki = 0.15f,
+      .kd = 0.25f,
     },
     .pid.dt = DT,
   },

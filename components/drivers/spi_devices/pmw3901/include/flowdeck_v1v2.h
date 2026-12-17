@@ -4,6 +4,7 @@
 
 void flowdeck2Init();
 bool flowdeck2Test();
+bool flowdeck2IsPresent(void);
 bool flowdeck2IsValid(void);
 
 #endif

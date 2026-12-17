@@ -158,6 +158,11 @@ bool zRanger2IsValid(void)
          ((xTaskGetTickCount() - rangeValidTick) < M2T(200));
 }
 
+bool zRanger2IsPresent(void)
+{
+  return isInit;
+}
+
 float zRanger2GetRangeM(void)
 {
   return (float)(rangeValidLast > 0 ? rangeValidLast : range_last) * 0.001f;

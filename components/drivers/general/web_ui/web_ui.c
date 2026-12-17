@@ -84,6 +84,7 @@ static int format_state_json(char *buf, size_t buf_size)
                      "{\"type\":\"state\",\"mode\":%d,\"armed\":%s,\"auto_land\":%s,"
                      "\"land_reason\":%d,\"text_api_killed\":%s,\"text_api_session_active\":%s,"
                      "\"flying\":%s,\"ready\":%s,\"tof_valid\":%s,\"flow_valid\":%s,"
+                     "\"tof_present\":%s,\"flow_present\":%s,"
                      "\"roll\":%.2f,\"pitch\":%.2f,\"yaw\":%.2f,"
                      "\"x\":%.3f,\"y\":%.3f,\"z\":%.3f,"
                      "\"vx\":%.2f,\"vy\":%.2f,\"vz\":%.2f,"
@@ -93,6 +94,7 @@ static int format_state_json(char *buf, size_t buf_size)
                      (int)st.land_reason, bool_json(st.text_api_killed),
                      bool_json(st.text_api_session_active), bool_json(st.flying),
                      bool_json(st.ready), bool_json(st.tof_valid), bool_json(st.flow_valid),
+                     bool_json(st.tof_present), bool_json(st.flow_present),
                      (double)finite_or_zero(st.roll_deg),
                      (double)finite_or_zero(st.pitch_deg),
                      (double)finite_or_zero(st.yaw_deg),

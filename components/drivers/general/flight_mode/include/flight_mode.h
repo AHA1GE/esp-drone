@@ -37,6 +37,8 @@ typedef struct {
     bool ready;
     bool tof_valid;
     bool flow_valid;
+    bool tof_present;
+    bool flow_present;
     float roll_deg;
     float pitch_deg;
     float yaw_deg;

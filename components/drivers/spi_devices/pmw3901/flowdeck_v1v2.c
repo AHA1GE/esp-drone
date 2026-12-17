@@ -259,6 +259,11 @@ bool flowdeck2IsValid(void)
            ((xTaskGetTickCount() - flowLastTick) < pdMS_TO_TICKS(100));
 }
 
+bool flowdeck2IsPresent(void)
+{
+    return isInit2;
+}
+
 LOG_GROUP_START(motion)
 LOG_ADD(LOG_UINT8, motion, &currentMotion.motion)
 LOG_ADD(LOG_INT16, deltaX, &currentMotion.deltaX)

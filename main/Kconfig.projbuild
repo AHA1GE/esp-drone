@@ -482,7 +482,7 @@ menu "ESPDrone Config"
         config FLIGHT_MODE_MAX_ANGLE_DEG
             int "Maximum roll/pitch angle in Angle and Height modes (deg)"
             range 5 35
-            default 15
+            default 8
 
         config FLIGHT_MODE_MAX_YAW_RATE_DPS
             int "Maximum yaw rate (deg/s)"
@@ -513,6 +513,15 @@ menu "ESPDrone Config"
             int "Sensor-loss debounce before auto-land (ms)"
             range 100 2000
             default 300
+
+        config FLIGHT_MODE_TAKEOFF_GRACE_MS
+            int "Takeoff sensor grace period (ms)"
+            range 500 5000
+            default 2000
+            help
+                Height and Absolute Position are gated only on sensor hardware
+                presence. If the required ToF/flow measurement is still invalid
+                this long after arming or switching into the mode, force auto-land.
 
         config FLIGHT_MODE_AUTO_LAND_OPEN_LOOP_MS
             int "ToF-loss open-loop auto-land timeout (ms)"
