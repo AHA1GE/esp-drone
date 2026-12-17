@@ -54,6 +54,9 @@
 #include "debug_cf.h"
 #include "static_mem.h"
 #include "rateSupervisor.h"
+#include "range.h"
+#include "flashlog.h"
+#include "pmw3901.h"
 
 static bool isInit;
 static bool emergencyStop = false;
@@ -304,6 +307,9 @@ static void stabilizerTask(void* param)
       compressState();
 
       commanderGetSetpoint(&setpoint, &state);
+      if (setpoint.timestamp != 0) {
+        flashLogStart();
+      }
       compressSetpoint();
 
       sitAwUpdateSetpoint(&setpoint, &sensorData, &state);
@@ -314,10 +320,52 @@ static void stabilizerTask(void* param)
       checkEmergencyStopTimeout();
 
       checkStops = systemIsArmed();
+      {
+        static bool prevArmed = false;
+        if (checkStops != prevArmed) {
+          prevArmed = checkStops;
+          DEBUG_PRINTI("Motors %s\n", checkStops ? "ARMED" : "DISARMED");
+        }
+      }
       if (emergencyStop || (systemIsArmed() == false)) {
         powerStop();
       } else {
         powerDistribution(&control);
+      }
+      if ((tick % (1000 / FLASHLOG_SAMPLE_HZ)) == 0) {
+        extern motionBurst_t currentMotion;
+        flashlog_record_t rec;
+        memset(&rec, 0, sizeof(rec));
+        rec.tick_ms = (uint32_t)(xTaskGetTickCount() * portTICK_PERIOD_MS);
+        rec.px = state.position.x;
+        rec.py = state.position.y;
+        rec.pz = state.position.z;
+        rec.vx = state.velocity.x;
+        rec.vy = state.velocity.y;
+        rec.vz = state.velocity.z;
+        rec.sp_vx = setpoint.velocity.x;
+        rec.sp_vy = setpoint.velocity.y;
+        rec.sp_vz = setpoint.velocity.z;
+        rec.roll = state.attitude.roll;
+        rec.pitch = state.attitude.pitch;
+        rec.yaw = state.attitude.yaw;
+        rec.thrust = control.thrust;
+        rec.acc_x = sensorData.acc.x;
+        rec.acc_y = sensorData.acc.y;
+        rec.acc_z = sensorData.acc.z;
+        rec.gyro_x = sensorData.gyro.x;
+        rec.gyro_y = sensorData.gyro.y;
+        rec.gyro_z = sensorData.gyro.z;
+        rec.ctrl_roll = control.roll;
+        rec.ctrl_pitch = control.pitch;
+        rec.ctrl_yaw = control.yaw;
+        rec.flow_dx = currentMotion.deltaX;
+        rec.flow_dy = currentMotion.deltaY;
+        rec.flow_shutter = currentMotion.shutter;
+        rec.flow_motion = currentMotion.motion;
+        rec.flow_squal = currentMotion.squal;
+        rec.range_mm = (uint16_t)rangeGet(rangeDown);
+        flashLogRecord(&rec);
       }
 
       //TODO: Log data to uSD card if configured

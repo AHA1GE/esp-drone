@@ -77,7 +77,14 @@ static bool selftestPassed;
 static bool canFly;
 /* Motors must remain inhibited until an explicit runtime arm command. */
 static bool armed = false;
+#ifdef CONFIG_TARGET_E1_MINI
+/* The official ESP-Drone mobile apps (iOS/Android) only stream RPYT setpoint
+ * packets and never write the system.forceArm parameter introduced upstream.
+ * Keep the legacy always-armed behaviour on E1 Mini so those apps can fly. */
+static bool forceArm = true;
+#else
 static bool forceArm;
+#endif
 static bool isInit;
 
 STATIC_MEM_TASK_ALLOC(systemTask, SYSTEM_TASK_STACKSIZE);

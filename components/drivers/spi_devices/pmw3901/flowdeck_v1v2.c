@@ -155,9 +155,14 @@ static void flowdeckTask(void *param)
             flowData.dpixely = (float)accpy;
 #endif
 
-            // Push measurements into the estimator
-            if (!useFlowDisabled && currentMotion.motion == 0xB0) {
+            // Push measurements into the estimator. Even when the PMW3901 reports
+            // no motion (motion bit clear) the delta is zero, which gives the
+            // estimator a valid zero-velocity constraint while stationary.
+            if (!useFlowDisabled) {
                 flowData.dt = (float)(usecTimestamp()-lastTime)/1000000.0f;
+                if (flowData.dt <= 0.0f || flowData.dt > 0.05f) {
+                    flowData.dt = 0.005f;
+                }
                 lastTime = usecTimestamp();
                 estimatorEnqueueFlow(&flowData);
             }

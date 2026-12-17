@@ -181,9 +181,15 @@ void crtpCommanderRpytDecodeSetpoint(setpoint_t *setpoint, CRTPPacket *pk)
 
   if (altHoldMode) {
     setpoint->thrust = 0;
-    setpoint->mode.z = modeVelocity;
-
-    setpoint->velocity.z = ((float) rawThrust - 32767.f) / 32767.f;
+    if (rawThrust == 0) {
+      /* Throttle at zero: stop the motors (idle/disarmed) instead of
+       * commanding a full-speed descent into the ground clamp. */
+      setpoint->mode.z = modeDisable;
+      setpoint->velocity.z = 0;
+    } else {
+      setpoint->mode.z = modeVelocity;
+      setpoint->velocity.z = ((float) rawThrust - 32767.f) / 32767.f;
+    }
   } else {
     setpoint->mode.z = modeDisable;
   }

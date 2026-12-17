@@ -396,6 +396,43 @@ void processAccGyroMeasurements(const uint8_t *buffer)
     gyroBiasFound = processGyroBias(gyroRaw.x, gyroRaw.y, gyroRaw.z, &gyroBias);
 #endif
 
+#ifdef CONFIG_TARGET_E1_MINI
+    /* Auto-level calibration: while the board is stationary during the gyro
+     * bias calibration phase, average the body-frame accelerometer and fold
+     * its tilt into the gravity-alignment angles. This removes constant
+     * horizontal accel offset so the Kalman estimator does not drift while
+     * the drone sits on the ground waiting for the app. */
+    {
+        static float sum_ax, sum_ay, sum_az;
+        static uint32_t samples;
+        static bool calib_done;
+        if (!gyroBiasFound) {
+            sum_ax += (float)accelRaw.y;
+            sum_ay += -(float)accelRaw.x;
+            sum_az += (float)accelRaw.z;
+            samples++;
+        } else if (!calib_done && samples > 0) {
+            float ax = sum_ax / samples;
+            float ay = sum_ay / samples;
+            float az = sum_az / samples;
+            float roll_off = atan2f(ay, az);
+            float z1 = ay * sinf(roll_off) + az * cosf(roll_off);
+            float pitch_off = atan2f(ax, z1);
+            float roll_rad = (ROLL_CALIB * (float)M_PI / 180.0f) + roll_off;
+            float pitch_rad = (PITCH_CALIB * (float)M_PI / 180.0f) + pitch_off;
+            cosRoll = cosf(roll_rad);
+            sinRoll = sinf(roll_rad);
+            cosPitch = cosf(pitch_rad);
+            sinPitch = sinf(pitch_rad);
+            calib_done = true;
+            DEBUG_PRINTI("auto-level calib: roll=%d pitch=%d (deg*100, %u samples)\n",
+                         (int)(roll_rad * 180.0f / (float)M_PI * 100.0f),
+                         (int)(pitch_rad * 180.0f / (float)M_PI * 100.0f),
+                         (unsigned)samples);
+        }
+    }
+#endif
+
     /*sensors step 2.3 Calculates the acc scale when platform is steady */
     if (gyroBiasFound) {
         processAccScale(accelRaw.x, accelRaw.y, accelRaw.z);

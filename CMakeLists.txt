@@ -9,6 +9,7 @@ list(APPEND EXTRA_COMPONENT_DIRS
      "${CMAKE_CURRENT_LIST_DIR}/components/drivers/deck"
      "${CMAKE_CURRENT_LIST_DIR}/components/drivers/general/adc"
      "${CMAKE_CURRENT_LIST_DIR}/components/drivers/general/buzzer"
+     "${CMAKE_CURRENT_LIST_DIR}/components/drivers/general/flashlog"
      "${CMAKE_CURRENT_LIST_DIR}/components/drivers/general/led"
      "${CMAKE_CURRENT_LIST_DIR}/components/drivers/general/motors"
      "${CMAKE_CURRENT_LIST_DIR}/components/drivers/general/wifi"

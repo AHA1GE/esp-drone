@@ -30,6 +30,7 @@
 #include "stm32_legacy.h"
 #include "platform.h"
 #include "system.h"
+#include "flashlog.h"
 #define DEBUG_MODULE "APP_MAIN"
 #include "debug_cf.h"
 
@@ -49,6 +50,9 @@ void app_main()
     }
 
     ESP_ERROR_CHECK(ret);
+
+    /* Dump any stored flight log over UART0 and prepare a new capture. */
+    flashLogInit();
 
     /*Initialize the platform.*/
     if (platformInit() == false) {

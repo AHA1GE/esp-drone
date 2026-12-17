@@ -416,7 +416,7 @@ menu "ESPDrone Config"
             int "MOTOR01_PIN GPIO number"
             range 0 34 if TARGET_ESPLANE_V1 || TARGET_E1_MINI
             default 4 if TARGET_ESPLANE_V1
-            default 13 if TARGET_E1_MINI
+            default 15 if TARGET_E1_MINI
             range 0 43 if TARGET_ESPLANE_V2_S2
             default 3 if TARGET_ESPLANE_V2_S2
             range 0 43 if TARGET_ESP32_S2_DRONE_V1_2
@@ -429,7 +429,7 @@ menu "ESPDrone Config"
             int "MOTOR02_PIN GPIO number"
             range 0 34 if TARGET_ESPLANE_V1 || TARGET_E1_MINI
             default 33 if TARGET_ESPLANE_V1
-            default 15 if TARGET_E1_MINI
+            default 13 if TARGET_E1_MINI
             range 0 43 if TARGET_ESPLANE_V2_S2
             default 4 if TARGET_ESPLANE_V2_S2
             range 0 43 if TARGET_ESP32_S2_DRONE_V1_2
@@ -442,7 +442,7 @@ menu "ESPDrone Config"
             int "MOTOR03_PIN GPIO number"
             range 0 34 if TARGET_ESPLANE_V1 || TARGET_E1_MINI
             default 32 if TARGET_ESPLANE_V1
-            default 14 if TARGET_E1_MINI
+            default 12 if TARGET_E1_MINI
             range 0 43 if TARGET_ESPLANE_V2_S2
             default 5 if TARGET_ESPLANE_V2_S2
             range 0 43 if TARGET_ESP32_S2_DRONE_V1_2
@@ -455,7 +455,7 @@ menu "ESPDrone Config"
             int "MOTOR04_PIN GPIO number"
             range 0 34 if TARGET_ESPLANE_V1 || TARGET_E1_MINI
             default 25 if TARGET_ESPLANE_V1
-            default 12 if TARGET_E1_MINI
+            default 14 if TARGET_E1_MINI
             range 0 43 if TARGET_ESPLANE_V2_S2
             default 6 if TARGET_ESPLANE_V2_S2
             range 0 43 if TARGET_ESP32_S2_DRONE_V1_2
