@@ -69,7 +69,16 @@ motionBurst_t currentMotion;
 static bool useFlowDisabled = false;
 
 // Turn on adaptive standard deviation for the kalman filter
+#ifdef CONFIG_TARGET_E1_MINI
+/* E1 Mini expansion: the PMW3901 shutter register saturates near 8191, so the
+ * adaptive formula below yields ~7 px std and the Kalman filter barely trusts
+ * the flow measurement, leaving wind disturbances to drift position hold.
+ * Use the fixed flowStdFixed value (2.0 px by default, tunable via
+ * motion.flowStdFixed) to give the velocity loop faster wind rejection. */
+static bool useAdaptiveStd = false;
+#else
 static bool useAdaptiveStd = true;
+#endif
 
 // Set standard deviation flow 
 // (will not work if useAdaptiveStd is on)
