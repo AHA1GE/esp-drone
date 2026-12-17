@@ -54,6 +54,9 @@
 #include "i2cdev.h"
 // #include "lps25h.h"
 #include "mpu6050.h"
+#ifdef CONFIG_TARGET_E1_MINI
+#include "mpu6500_spi.h"
+#endif
 #include "hmc5883l.h"
 #include "ms5611.h"
 // #include "ak8963.h"
@@ -251,9 +254,9 @@ static void sensorsTask(void *param)
     systemWaitStart();
     vTaskDelay(M2T(200));
     DEBUG_PRINTD("xTaskCreate sensorsTask IN");
+#ifndef CONFIG_TARGET_E1_MINI
     sensorsSetupSlaveRead(); //
     DEBUG_PRINTD("xTaskCreate sensorsTask SetupSlave done");
-
     while (1) {
 
         /* mpu6050 interrupt trigger: data is ready to be read */
@@ -265,7 +268,32 @@ static void sensorsTask(void *param)
                                         (isMagnetometerPresent ? SENSORS_MAG_BUFF_LEN : 0) +
                                         (isBarometerPresent ? SENSORS_BARO_BUFF_LEN : 0));
             i2cdevReadReg8(I2C0_DEV, MPU6050_ADDRESS_AD0_LOW, MPU6050_RA_ACCEL_XOUT_H, dataLen, buffer);
-
+#else
+    DEBUG_PRINTD("sensorsTask E1_MINI timer driven sampling");
+    TickType_t lastWakeTime = xTaskGetTickCount();
+    while (1) {
+        if (true) {
+        /* E1 Mini has no IMU interrupt line: sample the MPU6500 over SPI at 1 kHz */
+        vTaskDelayUntil(&lastWakeTime, 1);
+        sensorData.interruptTimestamp = usecTimestamp();
+        int16_t ax = 0, ay = 0, az = 0, gx = 0, gy = 0, gz = 0;
+        if (mpu6500SpiReadMotion(&ax, &ay, &az, &gx, &gy, &gz)) {
+            buffer[0] = (uint8_t)(ax >> 8);
+            buffer[1] = (uint8_t)(ax & 0xFF);
+            buffer[2] = (uint8_t)(ay >> 8);
+            buffer[3] = (uint8_t)(ay & 0xFF);
+            buffer[4] = (uint8_t)(az >> 8);
+            buffer[5] = (uint8_t)(az & 0xFF);
+            buffer[6] = 0;
+            buffer[7] = 0;
+            buffer[8] = (uint8_t)(gx >> 8);
+            buffer[9] = (uint8_t)(gx & 0xFF);
+            buffer[10] = (uint8_t)(gy >> 8);
+            buffer[11] = (uint8_t)(gy & 0xFF);
+            buffer[12] = (uint8_t)(gz >> 8);
+            buffer[13] = (uint8_t)(gz & 0xFF);
+        }
+#endif
             /* sensors step 2-process the respective data */
             processAccGyroMeasurements(&(buffer[0]));
 
@@ -343,7 +371,7 @@ void processAccGyroMeasurements(const uint8_t *buffer)
 
     Axis3f accScaled;
 
-#ifdef CONFIG_TARGET_ESPLANE_V1
+#if defined(CONFIG_TARGET_ESPLANE_V1) || defined(CONFIG_TARGET_E1_MINI)
     /* sensors step 2.1 read from buffer */
     accelRaw.x = (((int16_t)buffer[0]) << 8) | buffer[1];
     accelRaw.y = (((int16_t)buffer[2]) << 8) | buffer[3];
@@ -374,25 +402,47 @@ void processAccGyroMeasurements(const uint8_t *buffer)
     }
 
     /* sensors step 2.4 convert  digtal value to physical angle */
-#ifdef CONFIG_TARGET_ESPLANE_V1
+#if defined(CONFIG_TARGET_E1_MINI)
+    /* E1 Mini MPU6500 mounting: sensor X points to the right, sensor Y to the
+     * front. Rotate -90 deg about Z into the body frame (same as CF-Drone). */
+    {
+        float gx_dps = (gyroRaw.x - gyroBias.x) * SENSORS_DEG_PER_LSB_CFG;
+        float gy_dps = (gyroRaw.y - gyroBias.y) * SENSORS_DEG_PER_LSB_CFG;
+        float gz_dps = (gyroRaw.z - gyroBias.z) * SENSORS_DEG_PER_LSB_CFG;
+        sensorData.gyro.x = gy_dps;
+        sensorData.gyro.y = -gx_dps;
+        sensorData.gyro.z = gz_dps;
+    }
+#elif defined(CONFIG_TARGET_ESPLANE_V1)
     sensorData.gyro.x = (gyroRaw.x - gyroBias.x) * SENSORS_DEG_PER_LSB_CFG;
-#else
-    sensorData.gyro.x = -(gyroRaw.x - gyroBias.x) * SENSORS_DEG_PER_LSB_CFG;
-#endif
-
     sensorData.gyro.y = (gyroRaw.y - gyroBias.y) * SENSORS_DEG_PER_LSB_CFG;
     sensorData.gyro.z = (gyroRaw.z - gyroBias.z) * SENSORS_DEG_PER_LSB_CFG;
+#else
+    sensorData.gyro.x = -(gyroRaw.x - gyroBias.x) * SENSORS_DEG_PER_LSB_CFG;
+    sensorData.gyro.y = (gyroRaw.y - gyroBias.y) * SENSORS_DEG_PER_LSB_CFG;
+    sensorData.gyro.z = (gyroRaw.z - gyroBias.z) * SENSORS_DEG_PER_LSB_CFG;
+#endif
     /* sensors step 2.5 low pass filter */
     applyAxis3fLpf((lpf2pData *)(&gyroLpf), &sensorData.gyro);
 
-#ifdef CONFIG_TARGET_ESPLANE_V1
+#if defined(CONFIG_TARGET_E1_MINI)
+    {
+        float ax_g = (accelRaw.x) * SENSORS_G_PER_LSB_CFG / accScale;
+        float ay_g = (accelRaw.y) * SENSORS_G_PER_LSB_CFG / accScale;
+        float az_g = (accelRaw.z) * SENSORS_G_PER_LSB_CFG / accScale;
+        accScaled.x = ay_g;
+        accScaled.y = -ax_g;
+        accScaled.z = az_g;
+    }
+#elif defined(CONFIG_TARGET_ESPLANE_V1)
     accScaled.x = (accelRaw.x) * SENSORS_G_PER_LSB_CFG / accScale;
-#else
-    accScaled.x = -(accelRaw.x) * SENSORS_G_PER_LSB_CFG / accScale;   
-#endif
-
     accScaled.y = (accelRaw.y) * SENSORS_G_PER_LSB_CFG / accScale;
     accScaled.z = (accelRaw.z) * SENSORS_G_PER_LSB_CFG / accScale;
+#else
+    accScaled.x = -(accelRaw.x) * SENSORS_G_PER_LSB_CFG / accScale;
+    accScaled.y = (accelRaw.y) * SENSORS_G_PER_LSB_CFG / accScale;
+    accScaled.z = (accelRaw.z) * SENSORS_G_PER_LSB_CFG / accScale;
+#endif
 
     /* sensors step 2.6 Compensate for a miss-aligned accelerometer. */
     sensorsAccAlignToGravity(&accScaled, &sensorData.acc);
@@ -408,6 +458,19 @@ static bool sensorsDeviceInit(void)
         vTaskDelay(M2T(50));
     };
 
+#ifdef CONFIG_TARGET_E1_MINI
+    /* E1 Mini: MPU6500 over SPI, no IMU INT line. */
+    if (!mpu6500SpiInit()) {
+        DEBUG_PRINTE("MPU6500 SPI connection [FAIL].\n");
+        DEBUG_PRINTE("Critical IMU unavailable; stabilization remains disabled.\n");
+        return false;
+    }
+    DEBUG_PRINTI("MPU6500 SPI connection [OK], WHO_AM_I=0x%02X.\n", mpu6500SpiWhoAmI());
+    for (uint8_t i = 0; i < 3; i++) {
+        lpf2pInit(&gyroLpf[i], 1000, GYRO_LPF_CUTOFF_FREQ);
+        lpf2pInit(&accLpf[i], 1000, ACCEL_LPF_CUTOFF_FREQ);
+    }
+#else
     if (!i2cdevInit(I2C0_DEV)) {
         DEBUG_PRINTE("Sensor I2C bus initialization [FAIL].\n");
         return false;
@@ -469,6 +532,25 @@ static bool sensorsDeviceInit(void)
     for (uint8_t i = 0; i < 3; i++) {
         lpf2pInit(&gyroLpf[i], 1000, GYRO_LPF_CUTOFF_FREQ);
         lpf2pInit(&accLpf[i], 1000, ACCEL_LPF_CUTOFF_FREQ);
+    }
+#endif
+#endif /* CONFIG_TARGET_E1_MINI */
+
+#ifdef CONFIG_TARGET_E1_MINI
+    /* E1 Mini expansion: VL53L1X XSHUT on GPIO32 must be driven high */
+    {
+        gpio_config_t xshut_conf = {
+            .pin_bit_mask = (1ULL << CONFIG_VL53_XSHUT_PIN),
+            .mode = GPIO_MODE_OUTPUT,
+            .pull_up_en = 0,
+            .pull_down_en = 0,
+            .intr_type = GPIO_INTR_DISABLE,
+        };
+        gpio_config(&xshut_conf);
+        gpio_set_level(CONFIG_VL53_XSHUT_PIN, 0);
+        vTaskDelay(M2T(10));
+        gpio_set_level(CONFIG_VL53_XSHUT_PIN, 1);
+        vTaskDelay(M2T(50));
     }
 #endif
 
@@ -642,6 +724,11 @@ static void sensorsInterruptInit(void)
 {
 
     DEBUG_PRINTD("sensorsInterruptInit \n");
+#ifdef CONFIG_TARGET_E1_MINI
+    /* E1 Mini has no IMU INT line; sampling is timer driven in sensorsTask. */
+    sensorsDataReady = xSemaphoreCreateBinary();
+    dataReady = xSemaphoreCreateBinary();
+#else
     gpio_config_t io_conf = {
         //interrupt of rising edge
 #if ESP_IDF_VERSION_MAJOR > 4
@@ -668,6 +755,7 @@ static void sensorsInterruptInit(void)
     //hook isr handler for specific gpio pin
     gpio_isr_handler_add(GPIO_INTA_MPU6050_IO, sensors_inta_isr_handler, (void *)GPIO_INTA_MPU6050_IO);
     //portENABLE_INTERRUPTS();
+#endif
     DEBUG_PRINTD("sensorsInterruptInit done \n");
 
     //   FSYNC "shall not be floating, must be set high or low by the MCU"
@@ -701,7 +789,11 @@ bool sensorsMpu6050Hmc5883lMs5611Test(void)
 
     // Try for 3 seconds so the quad has stabilized enough to pass the test
     for (int i = 0; i < 300; i++) {
+#ifdef CONFIG_TARGET_E1_MINI
+        if (mpu6500SpiSelfTest() == true) {
+#else
         if (mpu6050SelfTest() == true) {
+#endif
             isMpu6050TestPassed = true;
             break;
         } else {
@@ -935,13 +1027,21 @@ bool sensorsMpu6050Hmc5883lMs5611ManufacturingTest(void)
     float pitch, roll;
     uint32_t startTick = xTaskGetTickCount();
 
+#ifdef CONFIG_TARGET_E1_MINI
+    testStatus = mpu6500SpiSelfTest();
+#else
     testStatus = mpu6050SelfTest();
+#endif
 
     if (testStatus) {
         sensorsBiasObjInit(&gyroBiasRunning);
 
         while (xTaskGetTickCount() - startTick < SENSORS_VARIANCE_MAN_TEST_TIMEOUT) {
+#ifdef CONFIG_TARGET_E1_MINI
+            mpu6500SpiReadMotion(&a.x, &a.y, &a.z, &g.x, &g.y, &g.z);
+#else
             mpu6050GetMotion6(&a.y, &a.x, &a.z, &g.y, &g.x, &g.z);
+#endif
 
             if (processGyroBias(g.x, g.y, g.z, &gyroBias)) {
                 gyroBiasFound = true;
@@ -1009,8 +1109,10 @@ void sensorsMpu6050Hmc5883lMs5611SetAccMode(accModes accMode)
     switch (accMode)
     {
     case ACC_MODE_PROPTEST:
+#ifndef CONFIG_TARGET_E1_MINI
         mpu6050SetRate(7);
         mpu6050SetDLPFMode(MPU6050_DLPF_BW_256);
+#endif
         for (uint8_t i = 0; i < 3; i++)
         {
             lpf2pInit(&accLpf[i], 1000, 250);
@@ -1018,18 +1120,17 @@ void sensorsMpu6050Hmc5883lMs5611SetAccMode(accModes accMode)
         break;
     case ACC_MODE_FLIGHT:
     default:
+#ifndef CONFIG_TARGET_E1_MINI
         mpu6050SetRate(0);
 #ifdef CONFIG_TARGET_ESP32_S2_DRONE_V1_2
         mpu6050SetDLPFMode(MPU6050_DLPF_BW_42);
-        for (uint8_t i = 0; i < 3; i++) {
-        lpf2pInit(&accLpf[i], 1000, ACCEL_LPF_CUTOFF_FREQ);
-        }
 #else
         mpu6050SetDLPFMode(MPU6050_DLPF_BW_98);
+#endif
+#endif
         for (uint8_t i = 0; i < 3; i++) {
         lpf2pInit(&accLpf[i], 1000, ACCEL_LPF_CUTOFF_FREQ);
         }
-#endif
         break;
     }
 }

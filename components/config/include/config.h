@@ -54,6 +54,10 @@
 #ifndef CONFIG_IDF_TARGET_ESP32
 #error "ESPLANE_V1 hardware with ESP32 onboard"
 #endif
+#elif defined(CONFIG_TARGET_E1_MINI)
+#ifndef CONFIG_IDF_TARGET_ESP32
+#error "E1_MINI hardware with ESP32 onboard"
+#endif
 #elif defined(CONFIG_TARGET_ESP32_S2_DRONE_V1_2)
 #if !defined(CONFIG_IDF_TARGET_ESP32S2) && !defined(CONFIG_IDF_TARGET_ESP32S3)
 #error "ESP32_S2_DRONE_V1_2 hardware requires ESP32-S2 or ESP32-S3"

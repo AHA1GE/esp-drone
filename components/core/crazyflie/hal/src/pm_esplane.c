@@ -117,7 +117,12 @@ void pmInit(void)
     return;
   }
 
+#ifdef CONFIG_TARGET_E1_MINI
+    /* E1 Mini battery divider: VBAT = Vadc * (10k + 33k) / 33k */
+    pmEnableExtBatteryVoltMeasuring(CONFIG_ADC1_PIN, 43.0f / 33.0f);
+#else
     pmEnableExtBatteryVoltMeasuring(CONFIG_ADC1_PIN, 2); // ADC1 PIN is fixed to ADC channel
+#endif
 
     pmSyslinkInfo.pgood = false;
     pmSyslinkInfo.chg = false;

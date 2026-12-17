@@ -356,7 +356,12 @@ void soundInit(void)
 
 bool soundTest(void)
 {
+#ifndef CONFIG_BUZZER_ON
+  /* No buzzer on this board: sound support is intentionally absent, not failed. */
+  return true;
+#else
   return isInit;
+#endif
 }
 
 void soundSetEffect(uint32_t effect)

@@ -37,7 +37,15 @@ static adc_oneshot_unit_handle_t adc_handle;
 static adc_cali_handle_t adc_cali_handle;
 static bool calibration_enabled;
 #ifdef CONFIG_IDF_TARGET_ESP32
-static const adc_channel_t channel = ADC_CHANNEL_7; //GPIO35 if ADC1
+/* Map the configured battery sense pin to its ESP32 ADC1 channel. */
+static const adc_channel_t channel =
+    (CONFIG_ADC1_PIN == 36) ? ADC_CHANNEL_0 :
+    (CONFIG_ADC1_PIN == 37) ? ADC_CHANNEL_1 :
+    (CONFIG_ADC1_PIN == 38) ? ADC_CHANNEL_2 :
+    (CONFIG_ADC1_PIN == 39) ? ADC_CHANNEL_3 :
+    (CONFIG_ADC1_PIN == 32) ? ADC_CHANNEL_4 :
+    (CONFIG_ADC1_PIN == 33) ? ADC_CHANNEL_5 :
+    (CONFIG_ADC1_PIN == 34) ? ADC_CHANNEL_6 : ADC_CHANNEL_7; // GPIO35
 #else
 static const adc_channel_t channel = ADC_CHANNEL_1;     // GPIO2 if ADC1
 #endif

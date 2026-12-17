@@ -51,18 +51,27 @@ void ledInit()
     }
 
     for (i = 0; i < LED_NUM; i++) {
-        gpio_config_t io_conf = {
-            //bit mask of the pins that you want to set,e.g.GPIO18/19
-            .pin_bit_mask = (1ULL << led_pin[i]),
-            //disable pull-down mode
-            .pull_down_en = 0,
-            //disable pull-up mode
-            .pull_up_en = 0,
-            //set as output mode
-            .mode = GPIO_MODE_OUTPUT,
-        };
-        //configure GPIO with the given settings
-        gpio_config(&io_conf);
+        bool duplicate = false;
+        for (int j = 0; j < i; j++) {
+            if (led_pin[j] == led_pin[i]) {
+                duplicate = true;
+                break;
+            }
+        }
+        if (!duplicate) {
+            gpio_config_t io_conf = {
+                //bit mask of the pins that you want to set,e.g.GPIO18/19
+                .pin_bit_mask = (1ULL << led_pin[i]),
+                //disable pull-down mode
+                .pull_down_en = 0,
+                //disable pull-up mode
+                .pull_up_en = 0,
+                //set as output mode
+                .mode = GPIO_MODE_OUTPUT,
+            };
+            //configure GPIO with the given settings
+            gpio_config(&io_conf);
+        }
         ledSet(i, 0);
     }
 

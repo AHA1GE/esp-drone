@@ -74,14 +74,22 @@ void spiBegin(void)
         /*.pre_cb = lcd_spi_pre_transfer_callback, //Specify pre-transfer callback to handle D/C line*/
     };
     //Initialize the SPI bus
+#if defined(CONFIG_TARGET_E1_MINI)
+    /* E1 Mini uses the ESP32 VSPI native pins (18/19/23). */
+    spi_host_device_t host_id = SPI3_HOST;
+#else
     spi_host_device_t host_id = SPI2_HOST;
+#endif
 #if (ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(4, 3, 0))
     ret = spi_bus_initialize(host_id, &buscfg, SPI_DMA_CH_AUTO);
 #else
     int dma_chan = host_id; //set dma channel equals to host_id by default
     ret = spi_bus_initialize(host_id, &buscfg, dma_chan);
 #endif
-    ESP_ERROR_CHECK(ret);
+    // The SPI bus may already have been initialized (e.g. by the E1 Mini IMU driver).
+    if (ret != ESP_ERR_INVALID_STATE) {
+        ESP_ERROR_CHECK(ret);
+    }
     //Attach the pmw3901 to the SPI bus
     ret = spi_bus_add_device(host_id, &devcfg, &spi);
     ESP_ERROR_CHECK(ret);
