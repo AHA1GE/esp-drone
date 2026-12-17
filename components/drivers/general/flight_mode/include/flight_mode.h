@@ -63,6 +63,7 @@ bool flight_mode_text_api_killed(void);
 void flight_mode_notify_text_api_session(bool active);
 void flight_mode_get_status(flight_mode_status_t *out);
 bool flight_mode_is_armed(void);
+bool flight_mode_is_locked(void);
 const char *flight_mode_id_name(flight_mode_id_t mode);
 
 #ifdef __cplusplus

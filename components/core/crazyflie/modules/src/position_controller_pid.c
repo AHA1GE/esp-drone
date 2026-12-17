@@ -174,6 +174,11 @@ void positionControllerInit()
   DEBUG_PRINTI("thrustBase = %d,thrustMin  = %d",this.thrustBase,this.thrustMin);
 }
 
+uint16_t positionControllerGetThrustBase(void)
+{
+  return this.thrustBase;
+}
+
 static float runPid(float input, struct pidAxis_s *axis, float setpoint, float dt) {
   axis->setpoint = setpoint;
 

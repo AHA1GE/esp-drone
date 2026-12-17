@@ -13,6 +13,7 @@
 
 #include "commander.h"
 #include "flowdeck_v1v2.h"
+#include "position_controller.h"
 #include "stabilizer.h"
 #include "stabilizer_types.h"
 #include "system.h"
@@ -30,8 +31,8 @@
 #define FM_ARM_DEADBAND 0.15f
 #define FM_ANGLE_ARM_THR_MAX (-0.70f)
 
-#define FM_GROUND_TOF_M 0.12f
-#define FM_GROUND_Z_M 0.12f
+#define FM_GROUND_TOF_M 0.04f
+#define FM_GROUND_Z_M 0.06f
 #define FM_TOUCHDOWN_TARGET_M 0.03f
 #define FM_TOUCHDOWN_DEBOUNCE_MS 250
 #define FM_HEIGHT_MAX_M ((float)CONFIG_FLIGHT_MODE_MAX_HEIGHT_CM / 100.0f)
@@ -50,6 +51,7 @@ static const char *TAG = "FLIGHT_MODE";
 typedef struct {
     flight_mode_id_t mode;
     bool armed;
+    bool locked;
     bool auto_land;
     flight_land_reason_t land_reason;
     bool text_api_killed;
@@ -191,6 +193,7 @@ static void start_auto_land_locked(flight_land_reason_t reason, uint32_t now)
 static void complete_auto_land_locked(void)
 {
     s_fm.armed = false;
+    s_fm.locked = true;
     systemSetArmed(false);
     s_fm.auto_land = false;
     s_fm.assisted_active = false;
@@ -216,11 +219,18 @@ static void sp_zero(setpoint_t *sp)
 static float angle_thrust_from_stick(float thr)
 {
     thr = clampf(thr, -1.0f, 1.0f);
-    float t = (thr + 1.0f) * 0.5f;
-    if (t < 0.02f) {
-        return 0.0f;
+    float base = (float)positionControllerGetThrustBase();
+    if (base < 1000.0f || base > 60000.0f) {
+        base = 32767.0f;
     }
-    return t * 65535.0f;
+    if (thr <= 0.0f) {
+        float t = thr + 1.0f;
+        if (t < 0.02f) {
+            return 0.0f;
+        }
+        return t * base;
+    }
+    return base + thr * (65535.0f - base);
 }
 
 static void update_targets_locked(const flight_sticks_t *in, float dt)
@@ -546,6 +556,7 @@ void flight_mode_init(void)
     s_mutex = xSemaphoreCreateMutex();
     memset(&s_fm, 0, sizeof(s_fm));
     s_fm.mode = FLIGHT_MODE_ANGLE;
+    s_fm.locked = true;
     s_fm.land_reason = FLIGHT_LAND_REASON_NONE;
     s_fm.z_target = 0.0f;
     s_initialized = true;
@@ -639,6 +650,7 @@ bool flight_mode_unlock(const char **reason)
             ok = false;
         } else {
             s_fm.armed = true;
+            s_fm.locked = false;
             systemSetArmed(true);
             s_fm.auto_land = false;
             s_fm.land_reason = FLIGHT_LAND_REASON_NONE;
@@ -668,6 +680,7 @@ void flight_mode_lock(void)
     }
     fm_lock();
     s_fm.armed = false;
+    s_fm.locked = true;
     systemSetArmed(false);
     s_fm.auto_land = false;
     s_fm.assisted_active = false;
@@ -809,6 +822,17 @@ bool flight_mode_is_armed(void)
         fm_unlock();
     }
     return armed;
+}
+
+bool flight_mode_is_locked(void)
+{
+    bool locked = true;
+    if (s_initialized) {
+        fm_lock();
+        locked = s_fm.locked;
+        fm_unlock();
+    }
+    return locked;
 }
 
 const char *flight_mode_id_name(flight_mode_id_t mode)

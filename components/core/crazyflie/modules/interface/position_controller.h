@@ -31,6 +31,7 @@
 // A position controller calculate the thrust, roll, pitch to approach
 // a 3D position setpoint
 void positionControllerInit();
+uint16_t positionControllerGetThrustBase(void);
 void positionControllerResetAllPID();
 void positionController(float* thrust, attitude_t *attitude, setpoint_t *setpoint,
                                                              const state_t *state);
