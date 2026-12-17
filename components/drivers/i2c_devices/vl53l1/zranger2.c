@@ -51,8 +51,8 @@ static float expCoeff;
 #define RANGE_OUTLIER_LIMIT 5000 // the measured range is in [mm]
 
 static int16_t range_last = 0;
-static volatile bool rangeValid = false;
 static volatile TickType_t rangeValidTick = 0;
+static volatile int16_t rangeValidLast = 0;
 
 static bool isInit;
 
@@ -140,10 +140,11 @@ void zRanger2Task(void* arg)
     // check if range is feasible and push into the estimator
     // the sensor should not be able to measure >5 [m], and outliers typically
     // occur as >8 [m] measurements
-    rangeValid = (rangeStatus == VL53L1_RANGESTATUS_RANGE_VALID) &&
-                 (range_last > 5) && (range_last < RANGE_OUTLIER_LIMIT);
-    if (rangeValid) {
+    bool sampleValid = (rangeStatus == VL53L1_RANGESTATUS_RANGE_VALID) &&
+                       (range_last > 0) && (range_last < RANGE_OUTLIER_LIMIT);
+    if (sampleValid) {
       rangeValidTick = xTaskGetTickCount();
+      rangeValidLast = range_last;
       float distance = (float)range_last * 0.001f; // Scale from [mm] to [m]
       float stdDev = expStdA * (1.0f  + expf( expCoeff * (distance - expPointA)));
       rangeEnqueueDownRangeInEstimator(distance, stdDev, xTaskGetTickCount());
@@ -153,13 +154,13 @@ void zRanger2Task(void* arg)
 
 bool zRanger2IsValid(void)
 {
-  return isInit && rangeValid &&
+  return isInit && (rangeValidTick != 0) &&
          ((xTaskGetTickCount() - rangeValidTick) < M2T(200));
 }
 
 float zRanger2GetRangeM(void)
 {
-  return (float)range_last * 0.001f;
+  return (float)(rangeValidLast > 0 ? rangeValidLast : range_last) * 0.001f;
 }
 
 static uint8_t disable = 0;

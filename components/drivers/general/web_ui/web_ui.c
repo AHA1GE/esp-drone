@@ -1,13 +1,13 @@
 /*
  * Drone-hosted HTTP + WebSocket bridge for the M4 control UI.
  *
- * www/index.html in this component is the only client; it owns the user-facing
- * protocol details. Flight semantics live in flight_mode.c.
+ * www/index.html in this component is the only client. Flight semantics live
+ * in flight_mode.c.
  *
- * All WebSocket frames are sent from the esp_http_server task: acks are sent
- * inline from the frame handler, while telemetry and close requests are queued
- * through httpd_queue_work(). This keeps frames from different producers from
- * interleaving on one socket and matches the documented async-send pattern.
+ * All WebSocket traffic (acks, telemetry, responses) is sent inline from the
+ * esp_http_server task. The client sends stick frames at 20 Hz and gets a
+ * rate-limited state frame back on the same connection; this avoids any
+ * cross-task WebSocket send serialization or control-queue dependency.
  */
 
 #include "web_ui.h"
@@ -21,10 +21,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
 
 #include "freertos/FreeRTOS.h"
-#include "freertos/semphr.h"
 #include "freertos/task.h"
 
 #include "esp_err.h"
@@ -41,16 +39,16 @@
 
 #define WEB_UI_HTTP_PORT             80
 #define WEB_UI_MAX_SOCKETS           6
-#define WEB_UI_MAX_CLIENTS           6
 #define WEB_UI_TASK_STACK_SIZE       4096
 #define WEB_UI_TASK_PRIORITY         3
-#define WEB_UI_TELEMETRY_PERIOD_MS   100
 #define WEB_UI_NETIF_RETRY_MS        200
 #define WEB_UI_SEND_TIMEOUT_S        2
 #define WEB_UI_WS_MAX_FRAME_LEN      255
 #define WEB_UI_MAX_TOKENS            5
 #define WEB_UI_STATE_JSON_MAX        640
 #define WEB_UI_ACK_JSON_MAX          384
+#define WEB_UI_MIN_STATE_INTERVAL_MS 100
+#define WEB_UI_MAX_RATE_ENTRIES      6
 
 static const char *TAG = "WEB_UI";
 
@@ -58,113 +56,14 @@ extern const char index_html_start[] asm("_binary_index_html_start");
 extern const char index_html_end[] asm("_binary_index_html_end");
 
 static httpd_handle_t s_server;
-static SemaphoreHandle_t s_lock;
 static bool s_started;
 
-/* WebSocket clients that have sent at least one frame since connecting. */
-static int s_clients[WEB_UI_MAX_CLIENTS];
-static size_t s_client_count;
-
-/* Client fds whose telemetry send failed; closed from the telemetry task. */
-static int s_pending_close[WEB_UI_MAX_CLIENTS];
-static size_t s_pending_close_count;
-
 typedef struct {
-    size_t count;
-    size_t len;
-    int fds[WEB_UI_MAX_CLIENTS];
-    char payload[];
-} state_msg_t;
+    int fd;
+    TickType_t tick;
+} state_rate_t;
 
-static void client_forget(int fd)
-{
-    if (s_lock == NULL || xSemaphoreTake(s_lock, portMAX_DELAY) != pdTRUE) {
-        return;
-    }
-    for (size_t i = 0; i < s_client_count; i++) {
-        if (s_clients[i] == fd) {
-            s_clients[i] = s_clients[--s_client_count];
-            break;
-        }
-    }
-    for (size_t i = 0; i < s_pending_close_count; i++) {
-        if (s_pending_close[i] == fd) {
-            s_pending_close[i] = s_pending_close[--s_pending_close_count];
-            break;
-        }
-    }
-    xSemaphoreGive(s_lock);
-}
-
-static bool client_add(int fd)
-{
-    bool added = false;
-    if (s_lock == NULL || xSemaphoreTake(s_lock, portMAX_DELAY) != pdTRUE) {
-        return false;
-    }
-    bool found = false;
-    for (size_t i = 0; i < s_client_count; i++) {
-        if (s_clients[i] == fd) {
-            found = true;
-            break;
-        }
-    }
-    if (!found && s_client_count < WEB_UI_MAX_CLIENTS) {
-        s_clients[s_client_count++] = fd;
-        added = true;
-    }
-    for (size_t i = 0; i < s_pending_close_count; i++) {
-        if (s_pending_close[i] == fd) {
-            s_pending_close[i] = s_pending_close[--s_pending_close_count];
-            break;
-        }
-    }
-    xSemaphoreGive(s_lock);
-    return added;
-}
-
-static void pending_close_add(int fd)
-{
-    if (s_lock == NULL || xSemaphoreTake(s_lock, portMAX_DELAY) != pdTRUE) {
-        return;
-    }
-    bool found = false;
-    for (size_t i = 0; i < s_pending_close_count; i++) {
-        if (s_pending_close[i] == fd) {
-            found = true;
-            break;
-        }
-    }
-    if (!found && s_pending_close_count < WEB_UI_MAX_CLIENTS) {
-        s_pending_close[s_pending_close_count++] = fd;
-    }
-    xSemaphoreGive(s_lock);
-}
-
-static void pending_close_flush(void)
-{
-    int fds[WEB_UI_MAX_CLIENTS];
-    size_t count = 0;
-
-    if (s_server == NULL || s_lock == NULL || xSemaphoreTake(s_lock, portMAX_DELAY) != pdTRUE) {
-        return;
-    }
-    count = s_pending_close_count;
-    if (count > WEB_UI_MAX_CLIENTS) {
-        count = WEB_UI_MAX_CLIENTS;
-    }
-    if (count > 0) {
-        memcpy(fds, s_pending_close, count * sizeof(fds[0]));
-    }
-    s_pending_close_count = 0;
-    xSemaphoreGive(s_lock);
-
-    for (size_t i = 0; i < count; i++) {
-        if (httpd_sess_trigger_close(s_server, fds[i]) == ESP_FAIL) {
-            pending_close_add(fds[i]);
-        }
-    }
-}
+static state_rate_t s_state_rate[WEB_UI_MAX_RATE_ENTRIES];
 
 static const char *bool_json(bool value)
 {
@@ -210,82 +109,6 @@ static int format_state_json(char *buf, size_t buf_size)
         return -1;
     }
     return n;
-}
-
-static void state_send_work(void *arg)
-{
-    state_msg_t *msg = (state_msg_t *)arg;
-    httpd_ws_frame_t frame;
-    memset(&frame, 0, sizeof(frame));
-    frame.type = HTTPD_WS_TYPE_TEXT;
-    frame.payload = (uint8_t *)msg->payload;
-    frame.len = msg->len;
-
-    for (size_t i = 0; i < msg->count; i++) {
-        int fd = msg->fds[i];
-        /* The fd may have been closed and reused for an HTTP session between
-         * queueing and execution; only send to live WebSocket sessions. */
-        if (httpd_ws_get_fd_info(s_server, fd) != HTTPD_WS_CLIENT_WEBSOCKET) {
-            client_forget(fd);
-            continue;
-        }
-        if (httpd_ws_send_frame_async(s_server, fd, &frame) != ESP_OK) {
-            client_forget(fd);
-            pending_close_add(fd);
-        }
-    }
-    free(msg);
-}
-
-/* single_fd >= 0 sends one state frame to that fd; -1 broadcasts to all. */
-static void queue_state(int single_fd)
-{
-    int fds[WEB_UI_MAX_CLIENTS];
-    size_t count = 0;
-
-    if (s_server == NULL || s_lock == NULL) {
-        return;
-    }
-
-    if (single_fd >= 0) {
-        fds[0] = single_fd;
-        count = 1;
-    } else {
-        if (xSemaphoreTake(s_lock, portMAX_DELAY) != pdTRUE) {
-            return;
-        }
-        count = s_client_count;
-        if (count > WEB_UI_MAX_CLIENTS) {
-            count = WEB_UI_MAX_CLIENTS;
-        }
-        if (count > 0) {
-            memcpy(fds, s_clients, count * sizeof(fds[0]));
-        }
-        xSemaphoreGive(s_lock);
-        if (count == 0) {
-            return;
-        }
-    }
-
-    char json[WEB_UI_STATE_JSON_MAX];
-    int len = format_state_json(json, sizeof(json));
-    if (len <= 0) {
-        ESP_LOGW(TAG, "state JSON formatting failed");
-        return;
-    }
-
-    state_msg_t *msg = malloc(sizeof(*msg) + (size_t)len + 1);
-    if (msg == NULL) {
-        return;
-    }
-    msg->count = count;
-    msg->len = (size_t)len;
-    memcpy(msg->fds, fds, count * sizeof(fds[0]));
-    memcpy(msg->payload, json, (size_t)len + 1);
-
-    if (httpd_queue_work(s_server, state_send_work, msg) != ESP_OK) {
-        free(msg);
-    }
 }
 
 static void json_escape(char *dst, size_t dst_size, const char *src)
@@ -345,6 +168,52 @@ static esp_err_t ws_send_ack(httpd_req_t *req, const char *cmd, bool ok, const c
     return httpd_ws_send_frame(req, &frame);
 }
 
+static esp_err_t ws_send_state(httpd_req_t *req)
+{
+    char json[WEB_UI_STATE_JSON_MAX];
+    int len = format_state_json(json, sizeof(json));
+    if (len <= 0) {
+        ESP_LOGW(TAG, "state JSON formatting failed");
+        return ESP_FAIL;
+    }
+
+    httpd_ws_frame_t frame;
+    memset(&frame, 0, sizeof(frame));
+    frame.type = HTTPD_WS_TYPE_TEXT;
+    frame.payload = (uint8_t *)json;
+    frame.len = (size_t)len;
+    return httpd_ws_send_frame(req, &frame);
+}
+
+static bool state_rate_allow(int fd)
+{
+    TickType_t now = xTaskGetTickCount();
+    const TickType_t min_ticks = pdMS_TO_TICKS(WEB_UI_MIN_STATE_INTERVAL_MS);
+    int free_idx = -1;
+    int oldest_idx = 0;
+
+    for (int i = 0; i < WEB_UI_MAX_RATE_ENTRIES; i++) {
+        if (s_state_rate[i].fd == fd) {
+            if ((now - s_state_rate[i].tick) < min_ticks) {
+                return false;
+            }
+            s_state_rate[i].tick = now;
+            return true;
+        }
+        if (s_state_rate[i].fd == 0) {
+            if (free_idx < 0) free_idx = i;
+        } else if ((now - s_state_rate[oldest_idx].tick) >
+                   (now - s_state_rate[i].tick) || s_state_rate[oldest_idx].fd == 0) {
+            oldest_idx = i;
+        }
+    }
+
+    int idx = (free_idx >= 0) ? free_idx : oldest_idx;
+    s_state_rate[idx].fd = fd;
+    s_state_rate[idx].tick = now;
+    return true;
+}
+
 static int split_tokens(char *line, char *tokens[], int max_tokens)
 {
     int count = 0;
@@ -402,7 +271,17 @@ static bool parse_mode(const char *token, flight_mode_id_t *out)
     return true;
 }
 
-static esp_err_t handle_ws_command(httpd_req_t *req, char *line, bool *state_queued)
+/* Sends ack (for non-stick commands) and a state frame on the same request. */
+static esp_err_t ack_and_state(httpd_req_t *req, const char *cmd, bool ok, const char *reason)
+{
+    esp_err_t ret = ws_send_ack(req, cmd, ok, reason);
+    if (ret != ESP_OK) {
+        return ret;
+    }
+    return ws_send_state(req);
+}
+
+static esp_err_t handle_ws_command(httpd_req_t *req, char *line)
 {
     char *tokens[WEB_UI_MAX_TOKENS];
     int ntok = split_tokens(line, tokens, WEB_UI_MAX_TOKENS);
@@ -420,6 +299,9 @@ static esp_err_t handle_ws_command(httpd_req_t *req, char *line, bool *state_que
             return ws_send_ack(req, "sticks", false, "bad_command");
         }
         flight_mode_set_sticks(&sticks);
+        if (state_rate_allow(httpd_req_to_sockfd(req))) {
+            return ws_send_state(req);
+        }
         return ESP_OK;
     }
 
@@ -430,12 +312,9 @@ static esp_err_t handle_ws_command(httpd_req_t *req, char *line, bool *state_que
         }
         const char *reason = NULL;
         bool ok = flight_mode_set_mode(mode, &reason);
-        esp_err_t ret = ws_send_ack(req, "mode", ok, reason);
-        if (ret == ESP_OK && ok) {
-            queue_state(-1);
-            *state_queued = true;
-        }
-        return ret;
+        ESP_LOGI(TAG, "mode %s -> %s%s%s", tokens[1], ok ? "ok" : "rejected",
+                 ok ? "" : ": ", ok ? "" : reason);
+        return ack_and_state(req, "mode", ok, reason);
     }
 
     if (strcmp(cmd, "unlock") == 0) {
@@ -444,12 +323,9 @@ static esp_err_t handle_ws_command(httpd_req_t *req, char *line, bool *state_que
         }
         const char *reason = NULL;
         bool ok = flight_mode_unlock(&reason);
-        esp_err_t ret = ws_send_ack(req, "unlock", ok, reason);
-        if (ret == ESP_OK && ok) {
-            queue_state(-1);
-            *state_queued = true;
-        }
-        return ret;
+        ESP_LOGI(TAG, "unlock -> %s%s%s", ok ? "ok" : "rejected",
+                 ok ? "" : ": ", ok ? "" : reason);
+        return ack_and_state(req, "unlock", ok, reason);
     }
 
     if (strcmp(cmd, "lock") == 0) {
@@ -457,12 +333,8 @@ static esp_err_t handle_ws_command(httpd_req_t *req, char *line, bool *state_que
             return ws_send_ack(req, "lock", false, "bad_command");
         }
         flight_mode_lock();
-        esp_err_t ret = ws_send_ack(req, "lock", true, "");
-        if (ret == ESP_OK) {
-            queue_state(-1);
-            *state_queued = true;
-        }
-        return ret;
+        ESP_LOGI(TAG, "lock -> ok");
+        return ack_and_state(req, "lock", true, "");
     }
 
     if (strcmp(cmd, "takeover") == 0) {
@@ -470,12 +342,8 @@ static esp_err_t handle_ws_command(httpd_req_t *req, char *line, bool *state_que
             return ws_send_ack(req, "takeover", false, "bad_command");
         }
         flight_mode_take_over();
-        esp_err_t ret = ws_send_ack(req, "takeover", true, "");
-        if (ret == ESP_OK) {
-            queue_state(-1);
-            *state_queued = true;
-        }
-        return ret;
+        ESP_LOGI(TAG, "takeover -> ok");
+        return ack_and_state(req, "takeover", true, "");
     }
 
     if (strcmp(cmd, "restart_api") == 0) {
@@ -483,19 +351,15 @@ static esp_err_t handle_ws_command(httpd_req_t *req, char *line, bool *state_que
             return ws_send_ack(req, "restart_api", false, "bad_command");
         }
         flight_mode_restart_text_api();
-        esp_err_t ret = ws_send_ack(req, "restart_api", true, "");
-        if (ret == ESP_OK) {
-            queue_state(-1);
-            *state_queued = true;
-        }
-        return ret;
+        ESP_LOGI(TAG, "restart_api -> ok");
+        return ack_and_state(req, "restart_api", true, "");
     }
 
     if (strcmp(cmd, "ping") == 0) {
         if (ntok != 1) {
             return ws_send_ack(req, "ping", false, "bad_command");
         }
-        return ws_send_ack(req, "ping", true, "");
+        return ack_and_state(req, "ping", true, "");
     }
 
     return ws_send_ack(req, cmd, false, "bad_command");
@@ -560,15 +424,12 @@ static esp_err_t ws_handler(httpd_req_t *req)
     }
     buf[frame.len] = '\0';
 
-    int fd = httpd_req_to_sockfd(req);
-    bool is_new = client_add(fd);
-
-    bool state_queued = false;
-    esp_err_t ret = handle_ws_command(req, buf, &state_queued);
-    if (is_new && !state_queued && ret == ESP_OK) {
-        queue_state(fd);
+    err = handle_ws_command(req, buf);
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "WS handler failed for fd %d: %s", httpd_req_to_sockfd(req),
+                 esp_err_to_name(err));
     }
-    return ret;
+    return err;
 }
 
 static esp_err_t index_html_get(httpd_req_t *req)
@@ -619,21 +480,12 @@ static const httpd_uri_t s_uri_ws = {
     .handle_ws_control_frames = false,
 };
 
-static void ws_close_session(httpd_handle_t hd, int sockfd)
-{
-    (void)hd;
-    client_forget(sockfd);
-    /* A custom close_fn replaces esp_http_server's default close(). */
-    close(sockfd);
-}
-
 static esp_err_t start_http_server(void)
 {
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.server_port = WEB_UI_HTTP_PORT;
     config.max_open_sockets = WEB_UI_MAX_SOCKETS;
     config.send_wait_timeout = WEB_UI_SEND_TIMEOUT_S;
-    config.close_fn = ws_close_session;
 
     httpd_handle_t server = NULL;
     esp_err_t err = httpd_start(&server, &config);
@@ -665,9 +517,7 @@ static void web_ui_task(void *arg)
     (void)arg;
 
     /* httpd_start() needs lwIP up; esp_netif_get_nr_of_ifs() is a plain counter
-     * read, so it is safe to poll before esp_netif_init()/the AP netif exist.
-     * esp_netif_get_handle_from_ifkey() would IPC to lwIP and must not be used
-     * before the stack is initialized. */
+     * read, so it is safe to poll before esp_netif_init()/the AP netif exist. */
     while (s_server == NULL) {
         if (esp_netif_get_nr_of_ifs() > 0) {
             esp_err_t err = start_http_server();
@@ -680,11 +530,7 @@ static void web_ui_task(void *arg)
         vTaskDelay(pdMS_TO_TICKS(WEB_UI_NETIF_RETRY_MS));
     }
 
-    for (;;) {
-        pending_close_flush();
-        queue_state(-1);
-        vTaskDelay(pdMS_TO_TICKS(WEB_UI_TELEMETRY_PERIOD_MS));
-    }
+    vTaskDelete(NULL);
 }
 
 void web_ui_start(void)
@@ -694,18 +540,9 @@ void web_ui_start(void)
     }
     s_started = true;
 
-    s_lock = xSemaphoreCreateMutex();
-    if (s_lock == NULL) {
-        ESP_LOGE(TAG, "failed to create client mutex");
-        s_started = false;
-        return;
-    }
-
     if (xTaskCreate(web_ui_task, "WEB_UI", WEB_UI_TASK_STACK_SIZE, NULL,
                     WEB_UI_TASK_PRIORITY, NULL) != pdPASS) {
         ESP_LOGE(TAG, "failed to create task");
-        vSemaphoreDelete(s_lock);
-        s_lock = NULL;
         s_started = false;
     }
 }
