@@ -96,8 +96,16 @@ static void flowdeckTask(void *param)
 
         // Flip motion information to comply with sensor mounting
         // (might need to be changed if mounted differently)
+#if defined(CONFIG_TARGET_E1_MINI)
+        /* E1 Mini expansion PMW3901 is mounted 180 deg rotated relative to the
+         * ESP-Drone reference board (verified against flight log: the flow
+         * axes must have the opposite sign or position hold runs away). */
+        int16_t accpx = currentMotion.deltaY;
+        int16_t accpy = currentMotion.deltaX;
+#else
         int16_t accpx = -currentMotion.deltaY;
         int16_t accpy = -currentMotion.deltaX;
+#endif
 
         // Outlier removal
         if (abs(accpx) < OULIER_LIMIT && abs(accpy) < OULIER_LIMIT) {
