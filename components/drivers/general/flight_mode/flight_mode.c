@@ -525,7 +525,10 @@ static void flight_mode_task(void *arg)
                     bool sensor_valid = sensors_valid_for_mode_locked(s_fm.mode);
                     if (sensor_valid) {
                         s_fm.sensor_bad = false;
-                        s_fm.sensor_grace_until_ms = 0;
+                        if (s_fm.sensor_grace_until_ms != 0 &&
+                            (int32_t)(now - s_fm.sensor_grace_until_ms) >= 0) {
+                            s_fm.sensor_grace_until_ms = 0;
+                        }
                     } else if (s_fm.sensor_grace_until_ms != 0) {
                         s_fm.sensor_bad = false;
                         if ((int32_t)(now - s_fm.sensor_grace_until_ms) >= 0) {
@@ -653,9 +656,9 @@ bool flight_mode_set_mode(flight_mode_id_t mode, const char **reason)
                 s_fm.z_target = clampf(s_fm.z_target, 0.0f, FM_HEIGHT_MAX_M);
                 s_fm.assisted_active = true;
             }
-            if (s_fm.armed && !sensors_valid_for_mode_locked(mode)) {
+            if (s_fm.armed) {
                 s_fm.sensor_grace_until_ms = takeoff_grace_until(now_ms());
-                ESP_LOGI(TAG, "Takeoff grace %u ms (sensor not valid yet)", (unsigned)FM_TAKEOFF_GRACE_MS);
+                ESP_LOGI(TAG, "Takeoff grace %u ms", (unsigned)FM_TAKEOFF_GRACE_MS);
             } else {
                 s_fm.sensor_grace_until_ms = 0;
             }
@@ -712,9 +715,9 @@ bool flight_mode_unlock(const char **reason)
             s_fm.yaw_target_deg = wrap_deg(s_fm.last_state.attitude.yaw);
             uint32_t now = now_ms();
             s_fm.last_stick_ms = now;
-            if (s_fm.mode != FLIGHT_MODE_ANGLE && !sensors_valid_for_mode_locked(s_fm.mode)) {
+            if (s_fm.mode != FLIGHT_MODE_ANGLE) {
                 s_fm.sensor_grace_until_ms = takeoff_grace_until(now);
-                ESP_LOGI(TAG, "Takeoff grace %u ms (sensor not valid yet)",
+                ESP_LOGI(TAG, "Takeoff grace %u ms",
                          (unsigned)FM_TAKEOFF_GRACE_MS);
             }
             ESP_LOGI(TAG, "Unlocked (mode=%s)", flight_mode_id_name(s_fm.mode));
