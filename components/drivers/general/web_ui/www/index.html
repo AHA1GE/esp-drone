@@ -1,0 +1,1554 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#070c15">
+<meta name="color-scheme" content="dark">
+<meta name="format-detection" content="telephone=no">
+<title>ESP-Tello · Drone Web Control</title>
+<link rel="icon" href="data:,">
+<style>
+:root{
+  --bg:#070c15; --panel:#101a2c; --panel2:#152238;
+  --line:#22324d; --line2:#314668;
+  --txt:#e7eefb; --muted:#93a6c4; --dim:#667a99;
+  --accent:#38bdf8; --accent2:#7dd3fc;
+  --ok:#34d399; --warn:#fbbf24; --bad:#f87171;
+  --radius:14px;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+html{height:100%;background:var(--bg);-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{
+  min-height:100%;
+  background:radial-gradient(900px 420px at 50% -8%,#152641 0,rgba(21,38,65,0) 70%),var(--bg);
+  color:var(--txt);
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  font-size:14px;line-height:1.35;
+  -webkit-tap-highlight-color:rgba(0,0,0,0);
+  -webkit-user-select:none;user-select:none;
+  -webkit-touch-callout:none;
+  overscroll-behavior:none;
+  touch-action:pan-y;
+}
+[hidden]{display:none!important}
+button{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+kbd{font-family:var(--mono);font-size:.92em;background:rgba(255,255,255,.07);border:1px solid var(--line2);border-radius:4px;padding:0 4px}
+code{font-family:var(--mono);font-size:.92em}
+
+.app{
+  display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+  grid-template-areas:
+    "top top"
+    "banner banner"
+    "mode mode"
+    "left right"
+    "note note"
+    "action action"
+    "tel tel";
+  gap:6px;
+  width:100%;max-width:760px;margin:0 auto;
+  min-height:100vh;min-height:100dvh;
+  align-content:start;
+  padding:max(8px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));
+}
+
+/* ---------- top bar ---------- */
+.topbar{grid-area:top;display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:32px;padding:0 2px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:6px;min-width:0}
+.brand-mark{width:13px;height:13px;flex:0 0 auto;border-radius:4px;background:linear-gradient(135deg,#67e8f9,#0ea5e9);box-shadow:0 0 0 2px rgba(56,189,248,.18)}
+.brand-name{font-size:14.5px;font-weight:800;letter-spacing:.01em;white-space:nowrap}
+.brand-sub{font-size:9px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--dim);white-space:nowrap}
+.top-status{display:flex;align-items:center;gap:5px;margin-left:auto}
+.badge{display:inline-flex;align-items:center;gap:4px;border-radius:999px;padding:4px 9px;font-size:10.5px;font-weight:800;letter-spacing:.05em;line-height:1;white-space:nowrap;border:1px solid transparent}
+.arm-badge.armed{background:#dc2626;color:#fff;border-color:#f87171;animation:armPulse 1.8s infinite}
+.arm-badge.locked{background:rgba(52,211,153,.13);color:#6ee7b7;border-color:rgba(52,211,153,.45)}
+.arm-badge.unknown{background:var(--panel);color:var(--dim);border-color:var(--line)}
+.arm-badge.stale{opacity:.62}
+@keyframes armPulse{0%,100%{box-shadow:0 0 0 0 rgba(239,68,68,.4)}50%{box-shadow:0 0 0 5px rgba(239,68,68,0)}}
+.link-badge{background:var(--panel);border-color:var(--line);color:var(--muted);font-size:10px;font-weight:700;letter-spacing:.02em;padding:4px 8px}
+.link-badge .dot{width:6px;height:6px;border-radius:50%;background:var(--dim);flex:0 0 auto}
+.link-badge.ok{color:#a7f3d0;border-color:rgba(52,211,153,.35)}
+.link-badge.ok .dot{background:var(--ok);box-shadow:0 0 6px rgba(52,211,153,.8)}
+.link-badge.warn{color:#fde68a;border-color:rgba(251,191,36,.35)}
+.link-badge.warn .dot{background:var(--warn)}
+.link-badge.bad{color:#fecaca;border-color:rgba(248,113,113,.45)}
+.link-badge.bad .dot{background:var(--bad)}
+.link-badge.idle .dot{background:var(--dim)}
+.icon-btn{width:28px;height:28px;flex:0 0 auto;border-radius:50%;border:1px solid var(--line);background:var(--panel);color:var(--muted);font-size:13px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;padding:0}
+.icon-btn:hover{border-color:var(--line2);color:var(--txt)}
+
+/* ---------- banner ---------- */
+.banner{grid-area:banner;display:flex;align-items:center;gap:7px;padding:5px 9px;border-radius:10px;font-size:11px;font-weight:650;line-height:1.28;border:1px solid transparent}
+.banner-dot{width:7px;height:7px;flex:0 0 auto;border-radius:50%;background:currentColor}
+.banner.info{background:rgba(56,189,248,.1);border-color:rgba(56,189,248,.32);color:#bae6fd}
+.banner.warn{background:rgba(251,191,36,.11);border-color:rgba(251,191,36,.38);color:#fde68a}
+.banner.bad{background:rgba(239,68,68,.13);border-color:rgba(248,113,113,.48);color:#fecaca}
+
+/* ---------- panels ---------- */
+.panel{background:linear-gradient(180deg,rgba(21,34,56,.9),rgba(16,26,44,.92));border:1px solid var(--line);border-radius:var(--radius);box-shadow:inset 0 1px 0 rgba(255,255,255,.03)}
+
+/* ---------- mode ---------- */
+.modebox{grid-area:mode;padding:6px 8px 7px}
+.mode-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+.mode-btn{
+  appearance:none;border:1px solid var(--line);background:var(--panel2);border-radius:10px;
+  min-height:36px;padding:4px 3px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;
+  transition:background .12s,border-color .12s,opacity .12s;
+}
+.mode-name{font-size:12.5px;font-weight:750;letter-spacing:.01em;line-height:1.2;white-space:nowrap}
+.mode-sub{font-size:8px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);line-height:1.25;white-space:nowrap}
+.mode-btn.active{background:linear-gradient(180deg,rgba(56,189,248,.24),rgba(56,189,248,.08));border-color:var(--accent);box-shadow:inset 0 0 0 1px rgba(56,189,248,.32)}
+.mode-btn.active .mode-name{color:#f0f9ff}
+.mode-btn.active .mode-sub{color:var(--accent2)}
+.mode-btn.pending{border-style:dashed}
+.mode-btn:disabled{opacity:.42;cursor:not-allowed}
+.mode-btn.active:disabled{opacity:.9}
+.mode-btn.unavailable .mode-name{text-decoration:line-through;text-decoration-thickness:1px;text-decoration-color:rgba(248,113,113,.7)}
+.mode-meta{display:flex;align-items:flex-start;gap:8px;margin-top:5px}
+.mode-desc{margin:0;flex:1 1 auto;min-width:0;font-size:10.5px;line-height:1.3;color:var(--muted);min-height:2.6em}
+.sensors{display:flex;gap:4px;flex:0 0 auto;align-items:center;padding-top:1px}
+.chip{display:inline-flex;align-items:center;justify-content:center;gap:3px;min-width:56px;font-size:9px;font-weight:800;letter-spacing:.02em;padding:2px 5px;border-radius:999px;border:1px solid var(--line);background:rgba(255,255,255,.02);color:var(--muted);white-space:nowrap}
+.chip .dot{width:5px;height:5px;border-radius:50%;background:currentColor;opacity:.9}
+.chip.ok{color:#6ee7b7;border-color:rgba(52,211,153,.4);background:rgba(52,211,153,.08)}
+.chip.bad{color:#fca5a5;border-color:rgba(248,113,113,.45);background:rgba(239,68,68,.1)}
+.chip.idle{color:var(--dim)}
+.chip.stale{opacity:.55}
+
+/* ---------- sticks ---------- */
+.stickbox{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:0;padding:5px 5px 6px;background:linear-gradient(180deg,rgba(21,34,56,.9),rgba(16,26,44,.92));border:1px solid var(--line);border-radius:var(--radius);box-shadow:inset 0 1px 0 rgba(255,255,255,.03)}
+.stickbox.left{grid-area:left}
+.stickbox.right{grid-area:right}
+.stick-head{display:flex;align-items:center;justify-content:space-between;gap:4px;width:100%;min-height:14px;padding:0 2px}
+.stick-title{font-size:8.5px;font-weight:800;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.t-short{display:none}
+.rest-tag{font-size:8px;font-weight:800;letter-spacing:.03em;text-transform:uppercase;padding:1px 4px;border-radius:4px;background:rgba(255,255,255,.05);color:var(--muted);white-space:nowrap}
+.rest-tag.low{color:#fcd34d;background:rgba(251,191,36,.1)}
+.rest-tag.hold{color:#7dd3fc;background:rgba(56,189,248,.13)}
+.pad{
+  position:relative;width:100%;max-width:clamp(124px,40vw,200px);aspect-ratio:1/1;margin:0 auto;
+  border-radius:22px;border:1px solid var(--line2);
+  background:radial-gradient(circle at 50% 50%,rgba(56,189,248,.1) 0,rgba(56,189,248,0) 62%),linear-gradient(180deg,#16233b,#0f192b);
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.025),inset 0 8px 20px rgba(0,0,0,.4);
+  touch-action:none;cursor:grab;overflow:hidden;
+  -webkit-user-select:none;user-select:none;
+}
+.pad.active{border-color:var(--accent);box-shadow:0 0 0 2px rgba(56,189,248,.2),inset 0 8px 20px rgba(0,0,0,.35);cursor:grabbing}
+.pad::before,.pad::after{content:"";position:absolute;background:rgba(147,166,196,.16);pointer-events:none}
+.pad::before{left:50%;top:13%;bottom:13%;width:1px;transform:translateX(-50%)}
+.pad::after{top:50%;left:13%;right:13%;height:1px;transform:translateY(-50%)}
+.knob{
+  position:absolute;left:50%;top:50%;width:34%;height:34%;border-radius:50%;
+  transform:translate(-50%,-50%);
+  background:radial-gradient(circle at 35% 30%,#f0f9ff,#7dd3fc 38%,#0ea5e9 72%,#0369a1 100%);
+  box-shadow:0 4px 12px rgba(0,0,0,.55),inset 0 1px 2px rgba(255,255,255,.6);
+  pointer-events:none;transition:left .08s ease-out,top .08s ease-out;
+}
+.pad.active .knob{transition:none}
+.stick-foot{display:flex;align-items:center;justify-content:center;width:100%;min-height:13px;padding:0 1px}
+.stick-vals{font-family:var(--mono);font-size:9.5px;font-weight:600;letter-spacing:-.03em;color:var(--muted);white-space:nowrap}
+.axis-note{grid-area:note;margin:0;text-align:center;font-size:9.5px;line-height:1.35;color:var(--dim)}
+.axis-note b{color:var(--muted);font-weight:700}
+.kbd-tip{display:none}
+@media (hover:hover) and (pointer:fine){.kbd-tip{display:block;margin-top:2px}}
+
+/* ---------- actions ---------- */
+.actionbox{grid-area:action;padding:6px 8px 6px}
+.action-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.btn{
+  appearance:none;border:1px solid var(--line2);background:var(--panel2);border-radius:11px;
+  min-height:44px;padding:4px 5px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;
+  transition:background .12s,border-color .12s,transform .06s,opacity .12s;
+}
+.btn:active:not(:disabled){transform:scale(.98)}
+.btn-main{font-size:12.5px;font-weight:800;letter-spacing:.01em;line-height:1.15}
+.btn-sub{font-size:8px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);line-height:1.2}
+.btn:disabled{opacity:.38;cursor:not-allowed}
+.btn-unlock:not(:disabled){background:linear-gradient(180deg,rgba(34,197,94,.26),rgba(34,197,94,.1));border-color:rgba(52,211,153,.62)}
+.btn-unlock:not(:disabled) .btn-main{color:#d1fae5}
+.btn-unlock:not(:disabled) .btn-sub{color:#86efac}
+.btn-lock{border-color:rgba(248,113,113,.42)}
+.btn-lock .btn-main{color:#fecaca}
+.btn-lock.urgent{background:linear-gradient(180deg,rgba(239,68,68,.9),rgba(185,28,28,.9));border-color:#f87171;box-shadow:0 0 0 2px rgba(239,68,68,.18)}
+.btn-lock.urgent .btn-main{color:#fff}
+.btn-lock.urgent .btn-sub{color:#fecaca}
+.btn-takeover{border-color:rgba(251,191,36,.48)}
+.btn-takeover .btn-main{color:#fde68a}
+.btn-takeover.attention{background:linear-gradient(180deg,rgba(245,158,11,.88),rgba(180,83,9,.9));border-color:#fbbf24;box-shadow:0 0 0 2px rgba(251,191,36,.16)}
+.btn-takeover.attention .btn-main{color:#fff}
+.btn-takeover.attention .btn-sub{color:#fef3c7}
+.btn-restart:not(:disabled){background:linear-gradient(180deg,rgba(251,191,36,.28),rgba(217,119,6,.16));border-color:#fbbf24;color:#fef3c7;animation:warnPulse 1.9s infinite}
+.btn-restart:not(:disabled) .btn-main{color:#fef3c7}
+.btn-restart:not(:disabled) .btn-sub{color:#fde68a}
+@keyframes warnPulse{0%,100%{box-shadow:0 0 0 0 rgba(251,191,36,.32)}50%{box-shadow:0 0 0 6px rgba(251,191,36,0)}}
+.msg{margin:5px 2px 0;min-height:15px;font-size:11px;line-height:1.3;color:var(--muted);overflow-wrap:anywhere}
+.msg.ok{color:#6ee7b7}
+.msg.warn{color:#fcd34d}
+.msg.error{color:#fca5a5;font-weight:650}
+.msg.info{color:var(--muted)}
+
+/* ---------- telemetry ---------- */
+.telemetry{grid-area:tel;padding:6px 8px 8px}
+.tel-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:4px}
+.tel-title{font-size:8.5px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--dim)}
+.tel-note{font-size:8.5px;color:var(--dim)}
+.tel-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+.telemetry.stale .tel-grid{opacity:.56}
+.cell{min-width:0;padding:2px 5px;border-radius:8px;background:rgba(255,255,255,.025);border:1px solid rgba(34,50,77,.75)}
+.cell.span2{grid-column:span 2}
+.cell .k{display:block;font-size:7.8px;font-weight:700;letter-spacing:.055em;text-transform:uppercase;color:var(--muted);line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cell .v{display:block;font-family:var(--mono);font-size:11.5px;font-weight:650;line-height:1.3;color:var(--txt);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.cell .v.ok{color:#6ee7b7}
+.cell .v.warn{color:#fcd34d}
+.cell .v.bad{color:#fca5a5}
+.cell .v.accent{color:var(--accent2)}
+.cell .v.dim{color:var(--dim)}
+
+/* ---------- help overlay ---------- */
+.overlay{position:fixed;inset:0;z-index:60;background:rgba(3,7,15,.76);display:flex;align-items:center;justify-content:center;padding:12px;padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))}
+.sheet{width:min(580px,100%);max-height:88vh;max-height:88dvh;overflow:auto;background:var(--panel);border:1px solid var(--line2);border-radius:16px;padding:12px 15px 16px;box-shadow:0 24px 70px rgba(0,0,0,.65);touch-action:pan-y;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+.sheet-head{display:flex;align-items:center;justify-content:space-between;gap:8px;position:sticky;top:-12px;background:var(--panel);padding:6px 0;margin:-6px 0 2px}
+.sheet h2{margin:0;font-size:16px;letter-spacing:.01em}
+.sheet h3{margin:12px 0 4px;font-size:12px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--accent2)}
+.sheet p{margin:4px 0;font-size:12px;line-height:1.45;color:var(--muted)}
+.sheet ul{margin:4px 0;padding-left:17px}
+.sheet li{margin:3px 0;font-size:12px;line-height:1.45;color:var(--muted)}
+.sheet b{color:var(--txt);font-weight:700}
+.h-lead{color:var(--muted)}
+
+/* ---------- responsive ---------- */
+@media (max-width:400px){
+  .brand-sub{display:none}
+  .brand-name{font-size:14px}
+  .mode-desc{font-size:10px}
+  .cell .k{font-size:7.4px}
+  .cell .v{font-size:11px}
+}
+
+/* compact portrait phones */
+@media (orientation:portrait) and (max-height:720px){
+  .app{gap:5px;padding-top:max(6px,env(safe-area-inset-top));padding-bottom:max(6px,env(safe-area-inset-bottom))}
+  .pad{max-width:min(38vw,148px)}
+  .mode-btn{min-height:34px}
+  .btn{min-height:42px}
+  .mode-meta{margin-top:4px}
+  .mode-desc{font-size:10px}
+  .cell{padding:2px 4px}
+  .cell .v{font-size:11px}
+  .tel-grid{gap:3px}
+  .actionbox{padding:5px 8px}
+  .telemetry{padding:6px 8px 7px}
+  .msg{margin-top:3px;min-height:14px}
+}
+@media (orientation:portrait) and (max-height:660px){
+  .app{gap:4px}
+  .pad{max-width:min(34vw,130px)}
+  .mode-btn{min-height:32px}
+  .mode-name{font-size:12px}
+  .mode-desc{font-size:9.5px}
+  .btn{min-height:40px}
+  .btn-main{font-size:12px}
+  .telemetry{padding:5px 7px 6px}
+  .cell{padding:1px 4px}
+  .cell .v{font-size:10.5px}
+  .cell .k{font-size:7.2px}
+  .tel-grid{gap:3px}
+  .msg{min-height:13px;margin-top:3px;font-size:10.5px}
+  .axis-note{font-size:9px}
+}
+
+/* phone landscape: sticks flank the controls, telemetry strip below */
+@media (orientation:landscape) and (max-height:560px){
+  .app{
+    grid-template-columns:auto minmax(0,1fr) auto;
+    grid-template-areas:
+      "top top top"
+      "banner banner banner"
+      "left mode right"
+      "left action right"
+      "tel tel tel";
+    gap:5px;max-width:none;
+    padding:max(5px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right)) max(5px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));
+  }
+  .topbar{min-height:26px;padding:0}
+  .brand-name{font-size:14px}
+  .brand-sub{display:none}
+  .arm-badge,.link-badge{padding:3px 8px;font-size:10px}
+  .icon-btn{width:25px;height:25px;font-size:12px}
+  .banner{padding:3px 8px;font-size:10.5px}
+  .modebox{padding:4px 7px 5px}
+  .mode-row{gap:4px}
+  .mode-btn{min-height:32px;padding:2px 3px}
+  .mode-name{font-size:12px}
+  .mode-sub{font-size:7.5px}
+  .mode-meta{margin-top:3px;gap:6px}
+  .mode-desc{font-size:10px;min-height:0;line-height:1.25}
+  .chip{font-size:8.5px;min-width:50px;padding:1px 4px}
+  .stickbox{width:clamp(124px,18vw,152px);align-self:center;padding:4px 4px 5px;gap:2px}
+  .t-full{display:none}
+  .t-short{display:inline}
+  .pad{max-width:none}
+  .stick-title{font-size:8px}
+  .rest-tag{font-size:7.5px;padding:1px 3px}
+  .stick-vals{font-size:9px}
+  .axis-note{display:none}
+  .actionbox{padding:4px 7px 5px}
+  .action-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+  .btn{min-height:38px;padding:3px 3px;border-radius:10px}
+  .btn-main{font-size:10.2px;letter-spacing:0;line-height:1.1}
+  .btn-sub{font-size:7px;letter-spacing:.04em}
+  .msg{margin:4px 2px 0;min-height:13px;font-size:10.5px;line-height:1.25}
+  .telemetry{padding:4px 7px 5px}
+  .tel-head{margin-bottom:2px}
+  .tel-title,.tel-note{font-size:8px}
+  .tel-grid{grid-template-columns:repeat(5,minmax(0,1fr));gap:3px}
+  .cell{padding:1px 5px;border-radius:7px}
+  .cell .k{font-size:7.4px;line-height:1.2}
+  .cell .v{font-size:10.5px;line-height:1.25}
+  .app.has-banner{gap:4px}
+  .app.has-banner .banner{padding:2px 8px}
+  .app.has-banner .modebox{padding:3px 7px 4px}
+  .app.has-banner .actionbox{padding:3px 7px 4px}
+  .app.has-banner .telemetry{padding:3px 7px 4px}
+  .app.has-banner .tel-head{display:none}
+}
+@media (orientation:landscape) and (max-height:560px) and (max-width:700px){
+  .btn-main{font-size:9.8px}
+  .btn-sub{font-size:6.5px}
+}
+@media (orientation:landscape) and (max-height:330px){
+  .app{gap:4px;padding-top:4px;padding-bottom:4px}
+  .topbar{min-height:22px}
+  .mode-btn{min-height:28px}
+  .mode-desc{font-size:9.5px}
+  .btn{min-height:34px}
+  .btn-sub{display:none}
+  .stickbox{width:clamp(112px,16.5vw,136px)}
+  .tel-head{display:none}
+  .cell{padding:1px 4px}
+  .cell .k{font-size:7px}
+  .cell .v{font-size:10px}
+  .msg{min-height:12px;font-size:10px}
+}
+@media (prefers-reduced-motion:reduce){
+  *{animation:none!important;transition:none!important}
+}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span class="brand-name">ESP-Tello</span>
+      <span class="brand-sub">Web Control</span>
+    </div>
+    <div class="top-status">
+      <span id="armBadge" class="badge arm-badge unknown" title="Motor arm state">SYNC</span>
+      <span id="linkBadge" class="badge link-badge idle" title="WebSocket link to the drone"><span class="dot" aria-hidden="true"></span><span id="linkText">Connecting…</span></span>
+      <button type="button" id="helpBtn" class="icon-btn" aria-label="Help and controls" aria-expanded="false" aria-controls="helpOverlay">?</button>
+    </div>
+  </header>
+
+  <div id="banner" class="banner info" role="status" aria-live="polite" hidden><span class="banner-dot" aria-hidden="true"></span><span id="bannerText"></span></div>
+
+  <section class="panel modebox" aria-label="Flight mode">
+    <div class="mode-row" role="group" aria-label="Flight mode selector">
+      <button type="button" class="mode-btn active" data-mode="0" aria-pressed="true" aria-label="Angle mode: manual angle and direct thrust" title="Switch to Angle mode"><span class="mode-name">Angle</span><span class="mode-sub">manual</span></button>
+      <button type="button" class="mode-btn" data-mode="1" aria-pressed="false" aria-label="Height mode: ToF altitude hold" title="Switch to Height mode"><span class="mode-name">Height</span><span class="mode-sub">ToF hold</span></button>
+      <button type="button" class="mode-btn" data-mode="2" aria-pressed="false" aria-label="Absolute Position mode: ToF and flow latched XY hold" title="Switch to Absolute Position mode"><span class="mode-name">Position</span><span class="mode-sub">absolute</span></button>
+    </div>
+    <div class="mode-meta">
+      <p class="mode-desc" id="modeDesc">Angle: manual angle + thrust; throttle rests at bottom.</p>
+      <div class="sensors" aria-label="Sensor validity">
+        <span class="chip idle" id="tofChip" title="ToF sensor status"><span class="dot" aria-hidden="true"></span><span id="tofChipText">ToF —</span></span>
+        <span class="chip idle" id="flowChip" title="Optical flow sensor status"><span class="dot" aria-hidden="true"></span><span id="flowChipText">Flow —</span></span>
+      </div>
+    </div>
+  </section>
+
+  <section class="stickbox left" aria-label="Left stick: throttle and yaw">
+    <div class="stick-head"><span class="stick-title"><span class="t-full">Throttle / Yaw</span><span class="t-short">Thr / Yaw</span></span><span class="rest-tag" id="restTag">rest low</span></div>
+    <div class="pad" id="padLeft" role="group" aria-label="Left joystick: up and down throttle, left and right yaw">
+      <div class="knob" id="knobLeft" aria-hidden="true"></div>
+    </div>
+    <div class="stick-foot"><span class="stick-vals" id="leftVals">T -1.00 · Y 0.00</span></div>
+  </section>
+
+  <section class="stickbox right" aria-label="Right stick: pitch and roll">
+    <div class="stick-head"><span class="stick-title">Pitch / Roll</span></div>
+    <div class="pad" id="padRight" role="group" aria-label="Right joystick: up and down pitch, left and right roll">
+      <div class="knob" id="knobRight" aria-hidden="true"></div>
+    </div>
+    <div class="stick-foot"><span class="stick-vals" id="rightVals">P 0.00 · R 0.00</span></div>
+  </section>
+
+  <p class="axis-note">
+    <span>Left: throttle ↑↓, yaw ←→ · Right: pitch ↑=fwd, roll ←→</span>
+    <span class="kbd-tip">Keyboard: <b>W</b>/<b>S</b> throttle · <b>A</b>/<b>D</b> yaw · <b>↑</b>/<b>↓</b> pitch · <b>←</b>/<b>→</b> roll</span>
+  </p>
+
+  <section class="panel actionbox" aria-label="Safety controls">
+    <div class="action-grid">
+      <button type="button" id="btnUnlock" class="btn btn-unlock" title="Arm motors (firmware validates sticks, sensors and link)"><span class="btn-main">Unlock</span><span class="btn-sub">arm motors</span></button>
+      <button type="button" id="btnLock" class="btn btn-lock" title="Stop all motors immediately (always available)"><span class="btn-main">Lock</span><span class="btn-sub">stop motors</span></button>
+      <button type="button" id="btnTakeover" class="btn btn-takeover" title="Take over: kill Tello text API, cancel its active command and force Absolute Position hold"><span class="btn-main">Take over</span><span class="btn-sub">kill text API</span></button>
+      <button type="button" id="btnRestart" class="btn btn-restart" disabled title="Re-enable the Tello text API (new Tello command handshake required)"><span class="btn-main">Restart Text API</span><span class="btn-sub">re-enable SDK</span></button>
+    </div>
+    <p class="msg info" id="msgLine" role="status" aria-live="polite">Connecting to drone…</p>
+  </section>
+
+  <section class="panel telemetry" id="telemetry" aria-label="Telemetry">
+    <div class="tel-head"><span class="tel-title">Telemetry</span><span class="tel-note">firmware status · 10 Hz</span></div>
+    <div class="tel-grid">
+      <div class="cell" title="WebSocket / telemetry link status"><span class="k">Link</span><span class="v" id="vLink">—</span></div>
+      <div class="cell" title="Current flight mode (firmware state)"><span class="k">Mode</span><span class="v" id="vMode">—</span></div>
+      <div class="cell" title="Motor arm state: ARMED or LOCKED"><span class="k">Armed</span><span class="v" id="vArmed">—</span></div>
+      <div class="cell" title="Auto-land state and fault reason (sensor / link)"><span class="k">Auto-land</span><span class="v" id="vAuto">—</span></div>
+      <div class="cell" title="KILLED = text API disabled; ACTIVE = Tello SDK session active; IDLE = enabled, no session"><span class="k">Text API</span><span class="v" id="vText">—</span></div>
+      <div class="cell" title="FLYING / READY / NOT RDY from firmware"><span class="k">Flight</span><span class="v" id="vFlight">—</span></div>
+      <div class="cell span2" title="Firmware heartbeat status and age of last stick frame; OK is needed to arm and stay flying"><span class="k">Heartbeat</span><span class="v" id="vHb">—</span></div>
+      <div class="cell" title="Roll angle (degrees)"><span class="k">Roll (°)</span><span class="v" id="vRoll">—</span></div>
+      <div class="cell" title="Pitch angle (degrees)"><span class="k">Pitch (°)</span><span class="v" id="vPitch">—</span></div>
+      <div class="cell" title="Yaw angle (degrees)"><span class="k">Yaw (°)</span><span class="v" id="vYaw">—</span></div>
+      <div class="cell" title="Maximum height reached (m)"><span class="k">Max H (m)</span><span class="v" id="vMaxH">—</span></div>
+      <div class="cell" title="Relative position X (m)"><span class="k">X (m)</span><span class="v" id="vX">—</span></div>
+      <div class="cell" title="Relative position Y (m)"><span class="k">Y (m)</span><span class="v" id="vY">—</span></div>
+      <div class="cell" title="Relative position Z / height (m); ToF (m) is measured height"><span class="k">Height Z (m)</span><span class="v" id="vZ">—</span></div>
+      <div class="cell" title="Time-of-flight measured height (m)"><span class="k">ToF (m)</span><span class="v" id="vTof">—</span></div>
+      <div class="cell span2" title="Sensor validity required for Height (ToF) and Absolute Position (ToF + flow)"><span class="k">Sensors (ToF / Flow)</span><span class="v" id="vSensors">—</span></div>
+      <div class="cell span2" title="Velocity x / y / z (m/s); shows — when firmware omits the fields"><span class="k">Velocity x / y / z (m/s)</span><span class="v" id="vVel">—</span></div>
+    </div>
+  </section>
+</div>
+
+<div id="helpOverlay" class="overlay" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+    <div class="sheet-head">
+      <h2 id="helpTitle">Controls &amp; help</h2>
+      <button type="button" id="helpClose" class="icon-btn" aria-label="Close help">×</button>
+    </div>
+    <p class="h-lead">Served by the drone over its Wi-Fi AP — no internet, install or app needed. Keep this page visible while flying.</p>
+
+    <h3>Sticks (Mode 2)</h3>
+    <ul>
+      <li><b>Left</b>: up/down = throttle, left/right = yaw. <b>Right</b>: up/down = pitch (up = forward), left/right = roll (right = right).</li>
+      <li>Sticks are absolute-position touch pads and spring back on release. Left-stick rest: <b>bottom</b> in Angle mode (thr −1), <b>center</b> in Height/Position (thr 0); yaw, pitch and roll rest at center.</li>
+      <li>In Angle mode, throttle maps directly to thrust: bottom ≈ low/zero thrust, center ≈ mid thrust, top = high. In Height/Position, throttle center holds, up/down requests climb/descent.</li>
+      <li>In-flight switching into Angle while armed and flying <b>keeps the current throttle value</b> instead of dropping to the bottom; other axes recenter. All mode switches send sticks immediately.</li>
+      <li>After such a handover into Angle, the held value becomes the throttle rest (<b>hold X.XX</b>) until touchdown or Lock: hold throttle low to descend, or press Lock. The same safe hold applies if the page reconnects while armed and flying in Angle; on the ground or when disarmed Angle throttle rest is always bottom (−1).</li>
+      <li>In-flight switching into Height or Position recenters throttle to 0 (hold height) and all other axes to center.</li>
+    </ul>
+
+    <h3>Modes</h3>
+    <ul>
+      <li><b>Angle</b> — manual roll/pitch angle and direct thrust; no ToF or flow required.</li>
+      <li><b>Height</b> — ToF altitude hold; throttle centered = hold, up/down changes height, release holds. Needs valid <b>ToF</b>.</li>
+      <li><b>Absolute Position</b> — ToF + flow latched X/Y hold; sticks request velocity, release holds position; yaw centered = heading hold. Needs valid <b>ToF and flow</b>.</li>
+      <li>Assisted modes are disabled while their sensors are invalid or unknown. The firmware remains authoritative and may reject a switch.</li>
+    </ul>
+
+    <h3>Arm — Unlock / Lock</h3>
+    <ul>
+      <li><b>Lock</b> is always clickable and immediate: all motors stop. Arm state is explicit and never auto-rearms after Lock or a failsafe.</li>
+      <li><b>Unlock</b> is validated by firmware: in Angle mode lower throttle to bottom and center yaw/pitch/roll; in Height/Position center both sticks. The line under the buttons shows the live stick-gate hint and the server's rejection reason.</li>
+    </ul>
+
+    <h3>Take over / Restart Text API</h3>
+    <ul>
+      <li><b>Take over</b> kills the Tello text API, stops accepting its commands, cancels any active Tello command and forces Absolute Position hold. Text API stays killed until Restart Text API.</li>
+      <li><b>Restart Text API</b> re-enables the text API; a new Tello <code>command</code> handshake is then required to re-enter SDK mode.</li>
+    </ul>
+
+    <h3>Keyboard (desktop)</h3>
+    <p><kbd>W</kbd>/<kbd>S</kbd> throttle · <kbd>A</kbd>/<kbd>D</kbd> yaw · <kbd>↑</kbd>/<kbd>↓</kbd> pitch · <kbd>←</kbd>/<kbd>→</kbd> roll. Holding a key deflects that axis; releasing springs back to the mode's rest position. In Angle mode <kbd>W</kbd> commands full thrust and releasing returns to the bottom; <kbd>S</kbd> is already at the bottom. Keyboard input is ignored while this page is hidden, disconnected, or this help sheet is open.</p>
+
+    <h3>Failsafe &amp; link</h3>
+    <p>Hiding, backgrounding or leaving this page immediately stops stick frames and closes the WebSocket; if armed, firmware auto-lands after 3 s without a stick/link heartbeat. When the page becomes visible again it reconnects and follows the drone's current state. The text-API kill state stays in effect until Restart Text API. Requires the phone to stay on the drone's Wi-Fi AP; no internet is used.</p>
+    <p>Telemetry comes from firmware at ~10 Hz. Missing or unknown fields are shown as —. The page tolerates missing velocities and malformed/unknown messages.</p>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var MODE_NAMES = ['Angle', 'Height', 'Position'];
+  var MODE_FULL = ['Angle', 'Height', 'Absolute Position'];
+  var MODE_CMD = ['angle', 'height', 'position'];
+  var MODE_SUB = ['manual', 'ToF hold', 'absolute'];
+  var STORE_KEY = 'esp-tello.mode';
+  var STICK_TRAVEL = 0.33;
+  var STICK_DZ = 0.06;
+  var ARM_TOL = 0.08;
+  var THR_LOW = -0.9;
+  var STICK_PERIOD = 50;
+  var PING_EVERY = 40;
+  var LINK_SHOW_MS = 2500;
+  var LINK_CLOSE_MS = 4000;
+  var RECONNECT_MS = 1000;
+  var HANDSHAKE_MS = 700;
+  var MODE_ACK_GRACE_MS = 800;
+  var REASON_TEXT = {
+    bad_command: 'malformed command',
+    bad_mode: 'mode not available',
+    not_ready: 'flight controller not ready',
+    auto_land: 'auto-land active',
+    no_stick_input: 'no stick input received yet',
+    throttle_low_and_sticks_center: 'lower throttle to bottom and center sticks',
+    sticks_center: 'center both sticks first',
+    tof_unavailable: 'ToF sensor unavailable',
+    flow_unavailable: 'flow sensor unavailable'
+  };
+  var KEYMAP = { KeyW: 'w', KeyS: 's', KeyA: 'a', KeyD: 'd', ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
+  var KEYMAP_FALLBACK = { w: 'w', s: 's', a: 'a', d: 'd', arrowup: 'up', arrowdown: 'down', arrowleft: 'left', arrowright: 'right' };
+
+  var el = {};
+  var ws = null;
+  var wsState = 'idle';
+  var reconnectTimer = null;
+  var handshakeTimer = null;
+  var stickTimer = null;
+  var tickCount = 0;
+  var openedAt = 0;
+  var lastStateAt = 0;
+  var lastStickSendAt = 0;
+  var stateSynced = false;
+  var suspended = document.visibilityState === 'hidden';
+  var helpOpen = false;
+
+  var mode = loadMode();
+  var thrHold = null;
+  var pendingMode = null;
+  var pendingFrom = null;
+  var pendingSince = 0;
+  var pendingAcked = false;
+  var ackedAt = 0;
+  var restartRequested = false;
+  var feedback = null;
+  var feedbackTimer = null;
+
+  var pointers = { left: null, right: null };
+  var axes = { left: { x: 0, y: 0 }, right: { x: 0, y: 0 } };
+  var keys = { w: false, s: false, a: false, d: false, up: false, down: false, left: false, right: false };
+  var sticks = { thr: 0, yaw: 0, pitch: 0, roll: 0, leftActive: false, rightActive: false };
+
+  var hasState = false;
+  var st = {
+    mode: null, armed: null, auto_land: null, land_reason: null,
+    text_api_killed: null, text_api_session_active: null,
+    flying: null, ready: null, tof_valid: null, flow_valid: null,
+    roll: null, pitch: null, yaw: null, x: null, y: null, z: null,
+    vx: null, vy: null, vz: null, tof: null, max_height_m: null,
+    heartbeat_age_ms: null, heartbeat_ok: null
+  };
+
+  // ---------- small helpers ----------
+  function $(id) { return document.getElementById(id); }
+  function now() { return Date.now(); }
+  function setText(node, text) { if (node && node.textContent !== text) node.textContent = text; }
+  function clamp(v, lo, hi) { v = +v; if (!isFinite(v)) return 0; return v < lo ? lo : v > hi ? hi : v; }
+  function toNum(v) { return typeof v === 'number' && isFinite(v) ? v : null; }
+  function toInt(v) { return typeof v === 'number' && isFinite(v) ? Math.round(v) : null; }
+  function toBool(v) { return v === true || v === 1 ? true : (v === false || v === 0 ? false : null); }
+  function fnum(v, digits) {
+    if (typeof v !== 'number' || !isFinite(v)) return '—';
+    var s = v.toFixed(digits);
+    return /^-0(\.0+)?$/.test(s) ? s.slice(1) : s;
+  }
+  function f3(v) {
+    v = clamp(v, -1, 1);
+    if (Math.abs(v) < 0.0005) v = 0;
+    return v.toFixed(3);
+  }
+  function isOpen() { return !!ws && ws.readyState === 1; }
+  function controlReady() { return isOpen() && stateSynced; }
+  function isLive() {
+    return isOpen() && stateSynced && lastStateAt > 0 && (now() - lastStateAt) < LINK_SHOW_MS;
+  }
+  function loadMode() {
+    try {
+      var v = parseInt(localStorage.getItem(STORE_KEY), 10);
+      if (v >= 0 && v <= 2) return v;
+    } catch (e) {}
+    return 0;
+  }
+  function saveMode() {
+    try { localStorage.setItem(STORE_KEY, String(mode)); } catch (e) {}
+  }
+
+  // ---------- mode availability & descriptions ----------
+  function isModeAvailable(m) {
+    if (m === 0) return true;
+    if (m === 1) return st.tof_valid === true;
+    if (m === 2) return st.tof_valid === true && st.flow_valid === true;
+    return false;
+  }
+  function modeUnavailableWhy(m) {
+    if (m === 1) return st.tof_valid === false ? 'ToF invalid' : 'ToF status unknown';
+    if (m === 2) {
+      if (st.tof_valid === false) return 'ToF invalid';
+      if (st.flow_valid === false) return 'flow invalid';
+      return 'ToF/flow status unknown';
+    }
+    return '';
+  }
+  function modeDescription() {
+    if (mode === 0) {
+      return thrHold !== null
+        ? 'Angle: manual angle + thrust; throttle held at handover.'
+        : 'Angle: manual angle + thrust; throttle rests at bottom.';
+    }
+    if (mode === 1) return 'Height: ToF altitude hold; throttle up/down changes height.';
+    return 'Absolute Position: ToF + flow latched XY hold; release holds.';
+  }
+  function landReasonShort(r) {
+    if (r === 1) return 'SENSOR';
+    if (r === 2) return 'LINK';
+    if (r === 0) return 'ON';
+    if (r === null || r === undefined) return 'ON';
+    return 'FAULT ' + r;
+  }
+  function landReasonLong(r) {
+    if (r === 1) return 'sensor fault (ToF/flow)';
+    if (r === 2) return 'link / heartbeat loss';
+    if (r === 0) return 'auto-land engaged';
+    if (r === null || r === undefined) return 'auto-land engaged';
+    return 'fault reason ' + r;
+  }
+  function reasonText(r) {
+    r = r === null || r === undefined ? '' : String(r).trim();
+    if (!r) return '';
+    var friendly = REASON_TEXT[r.toLowerCase()];
+    var raw = r.length > 120 ? r.slice(0, 117) + '...' : r;
+    return friendly ? raw + ' (' + friendly + ')' : raw;
+  }
+
+  // ---------- feedback / hint line ----------
+  function setFeedback(text, kind, ttl) {
+    kind = kind || 'info';
+    var ms = ttl || (kind === 'error' ? 9000 : 4500);
+    feedback = { text: String(text), kind: kind, until: now() + ms };
+    if (feedbackTimer !== null) clearTimeout(feedbackTimer);
+    feedbackTimer = setTimeout(function () {
+      feedbackTimer = null;
+      feedback = null;
+      renderFeedback();
+    }, ms + 30);
+    renderFeedback();
+  }
+  function clearFeedback() {
+    dropFeedback();
+    renderFeedback();
+  }
+  function dropFeedback() {
+    if (feedbackTimer !== null) { clearTimeout(feedbackTimer); feedbackTimer = null; }
+    feedback = null;
+  }
+  function stickGate() {
+    var ypr = Math.abs(sticks.yaw) <= ARM_TOL && Math.abs(sticks.pitch) <= ARM_TOL && Math.abs(sticks.roll) <= ARM_TOL;
+    if (mode === 0) {
+      if (sticks.thr <= THR_LOW && ypr) return { ok: true, text: '' };
+      return { ok: false, text: 'To arm in Angle: throttle to bottom and sticks centered.' };
+    }
+    if (Math.abs(sticks.thr) <= ARM_TOL && ypr) return { ok: true, text: '' };
+    return { ok: false, text: 'To arm: center both sticks.' };
+  }
+  function computeHint() {
+    if (suspended || document.visibilityState === 'hidden') return { text: 'Paused while page is hidden.', kind: 'info' };
+    if (!isOpen()) {
+      if (navigator.onLine === false) return { text: 'No network — join the drone Wi-Fi AP.', kind: 'error' };
+      if (st.armed === true) return { text: 'Link lost — firmware auto-lands after heartbeat timeout. Reconnecting…', kind: 'error' };
+      return { text: 'Connecting to drone…', kind: 'info' };
+    }
+    if (!stateSynced) return { text: 'Waiting for telemetry…', kind: 'info' };
+    if (st.armed === true) {
+      if (st.auto_land === true) return { text: 'Auto-land active — Lock stops motors.', kind: 'error' };
+      return { text: st.flying === true ? 'Armed & flying — Lock stops motors immediately.' : 'Armed — Lock stops motors immediately.', kind: 'warn' };
+    }
+    if (st.auto_land === true) return { text: 'Auto-land active — Lock only until state clears.', kind: 'warn' };
+    var gate = stickGate();
+    if (!gate.ok) return { text: gate.text, kind: 'warn' };
+    if (mode === 1 && st.tof_valid !== true) return { text: 'ToF invalid — Height mode cannot arm.', kind: 'warn' };
+    if (mode === 2 && !(st.tof_valid === true && st.flow_valid === true)) return { text: 'ToF/flow invalid — Absolute Position cannot arm.', kind: 'warn' };
+    if (st.heartbeat_ok === false) {
+      if (st.heartbeat_age_ms === null || st.heartbeat_age_ms >= 60000) return { text: 'Waiting for first heartbeat…', kind: 'info' };
+      return { text: 'Heartbeat unhealthy — Unlock may be refused.', kind: 'warn' };
+    }
+    if (st.ready === false) return { text: 'Flight controller not ready.', kind: 'warn' };
+    return { text: 'Sticks in safe position — ready to Unlock.', kind: 'ok' };
+  }
+  function renderFeedback() {
+    var t = now();
+    var text, kind;
+    if (feedback && t < feedback.until) {
+      text = feedback.text;
+      kind = feedback.kind;
+    } else {
+      if (feedback) feedback = null;
+      var h = computeHint();
+      text = h.text;
+      kind = h.kind;
+    }
+    setText(el.msgLine, text);
+    var want = 'msg ' + kind;
+    if (el.msgLine.className !== want) el.msgLine.className = want;
+  }
+
+  // ---------- stick state ----------
+  function restThr() {
+    if (mode === 0) return thrHold !== null ? thrHold : -1;
+    return 0;
+  }
+  function applyDz(v) {
+    var a = Math.abs(v);
+    if (a <= STICK_DZ) return 0;
+    var r = (a - STICK_DZ) / (1 - STICK_DZ);
+    return v < 0 ? -r : r;
+  }
+  function keyboardLeft() {
+    var x = 0, y;
+    if (keys.a && !keys.d) x = -1;
+    else if (keys.d && !keys.a) x = 1;
+    if (keys.w && keys.s) y = restThr();
+    else if (keys.w) y = 1;
+    else if (keys.s) y = -1;
+    else y = restThr();
+    return { x: x, y: y, active: keys.w || keys.s || keys.a || keys.d };
+  }
+  function keyboardRight() {
+    var x = 0, y = 0;
+    if (keys.left && !keys.right) x = -1;
+    else if (keys.right && !keys.left) x = 1;
+    if (keys.up && !keys.down) y = 1;
+    else if (keys.down && !keys.up) y = -1;
+    return { x: x, y: y, active: keys.up || keys.down || keys.left || keys.right };
+  }
+  function recomputeSticks() {
+    var l, r;
+    if (pointers.left) l = { x: clamp(axes.left.x, -1, 1), y: clamp(axes.left.y, -1, 1), active: true };
+    else l = keyboardLeft();
+    if (pointers.right) r = { x: clamp(axes.right.x, -1, 1), y: clamp(axes.right.y, -1, 1), active: true };
+    else r = keyboardRight();
+    sticks.yaw = l.x;
+    sticks.thr = l.y;
+    sticks.roll = r.x;
+    sticks.pitch = r.y;
+    sticks.leftActive = !!l.active;
+    sticks.rightActive = !!r.active;
+  }
+  function anyKeys() {
+    return keys.w || keys.s || keys.a || keys.d || keys.up || keys.down || keys.left || keys.right;
+  }
+  function clearInputs() {
+    keys.w = keys.s = keys.a = keys.d = keys.up = keys.down = keys.left = keys.right = false;
+    ['left', 'right'].forEach(function (side) {
+      var p = pointers[side];
+      if (p) {
+        var pad = side === 'left' ? el.padLeft : el.padRight;
+        try { if (pad.hasPointerCapture && pad.hasPointerCapture(p.id)) pad.releasePointerCapture(p.id); } catch (e) {}
+      }
+      pointers[side] = null;
+      axes[side] = { x: 0, y: 0 };
+    });
+  }
+  function updatePointer(side, e) {
+    var pad = side === 'left' ? el.padLeft : el.padRight;
+    var rect = pad.getBoundingClientRect();
+    var cx = rect.left + rect.width / 2;
+    var cy = rect.top + rect.height / 2;
+    var travel = Math.max(8, rect.width * STICK_TRAVEL);
+    var x = clamp((e.clientX - cx) / travel, -1, 1);
+    var y = clamp(-((e.clientY - cy) / travel), -1, 1);
+    axes[side].x = applyDz(x);
+    axes[side].y = applyDz(y);
+  }
+
+  // ---------- sending ----------
+  function sendRaw(text) {
+    if (!isOpen()) return false;
+    try { ws.send(text); return true; } catch (e) { return false; }
+  }
+  function sendSticksNow() {
+    if (!isOpen()) return;
+    lastStickSendAt = now();
+    sendRaw('sticks ' + f3(sticks.thr) + ' ' + f3(sticks.yaw) + ' ' + f3(sticks.pitch) + ' ' + f3(sticks.roll));
+  }
+  function kickReconnect() {
+    if (suspended || document.visibilityState === 'hidden') return;
+    if (ws && (ws.readyState === 0 || ws.readyState === 1)) return;
+    clearReconnectTimer();
+    connect();
+  }
+  function sendCommand(cmd) {
+    if (sendRaw(cmd)) return true;
+    setFeedback('Not connected — ' + cmd.split(' ')[0] + ' not sent.', 'error', 5000);
+    kickReconnect();
+    return false;
+  }
+  function startSticksLoop() {
+    sendSticksNow();
+    if (stickTimer !== null) return;
+    tickCount = 0;
+    stickTimer = setInterval(tick, STICK_PERIOD);
+  }
+  function stopSticksLoop() {
+    if (stickTimer !== null) { clearInterval(stickTimer); stickTimer = null; }
+  }
+  function tick() {
+    if (!isOpen()) return;
+    tickCount++;
+    sendSticksNow();
+    if (tickCount % PING_EVERY === 0) sendRaw('ping');
+    checkPendingTimeout();
+    var ref = stateSynced ? lastStateAt : openedAt;
+    if (ref && now() - ref > LINK_CLOSE_MS) { forceReconnect(); return; }
+    if (tickCount % 5 === 0) { renderLink(); renderBanner(); renderTelemetry(); }
+  }
+
+  // ---------- mode switching ----------
+  function applyMode(newMode, opts) {
+    opts = opts || {};
+    var prevThr = sticks.thr;
+    var armedFlying = st.armed === true && st.flying === true;
+    var changed = mode !== newMode;
+    mode = newMode;
+    saveMode();
+    if (mode === 0) thrHold = armedFlying ? clamp(prevThr, -1, 1) : null;
+    else thrHold = null;
+    clearInputs();
+    recomputeSticks();
+    if (opts.send !== false) sendSticksNow();
+    render();
+    return changed;
+  }
+  function requestMode(target) {
+    if (target === mode || pendingMode !== null) return;
+    if (!controlReady()) { setFeedback('Not connected — mode not changed.', 'error', 4000); return; }
+    if (!isModeAvailable(target)) {
+      setFeedback(MODE_FULL[target] + ' unavailable — ' + modeUnavailableWhy(target) + '.', 'warn', 5000);
+      return;
+    }
+    clearFeedback();
+    var from = mode;
+    pendingMode = target;
+    pendingFrom = from;
+    pendingSince = now();
+    pendingAcked = false;
+    ackedAt = 0;
+    if (!sendRaw('mode ' + MODE_CMD[target])) {
+      pendingMode = null; pendingFrom = null; pendingAcked = false;
+      setFeedback('Not connected — mode not changed.', 'error', 4000);
+      return;
+    }
+    applyMode(target, { send: true });
+  }
+  function applyServerMode(sm) {
+    if (sm === null || sm === undefined) return;
+    var t = now();
+    if (pendingMode !== null) {
+      if (sm === pendingMode) {
+        pendingMode = null; pendingFrom = null; pendingAcked = false;
+        if (mode !== sm) applyMode(sm, { send: true });
+        return;
+      }
+      if (pendingFrom !== null && sm === pendingFrom) {
+        if (!pendingAcked || t - ackedAt < MODE_ACK_GRACE_MS) return;
+        pendingMode = null; pendingFrom = null; pendingAcked = false;
+        applyMode(sm, { send: true });
+        setFeedback('Mode change did not take effect — following drone (' + MODE_FULL[sm] + ').', 'warn', 5000);
+        return;
+      }
+      pendingMode = null; pendingFrom = null; pendingAcked = false;
+      if (sm !== mode) applyMode(sm, { send: true });
+      return;
+    }
+    if (sm !== mode) applyMode(sm, { send: true });
+  }
+  function checkPendingTimeout() {
+    if (pendingMode === null) return;
+    var t = now();
+    var limit = pendingAcked ? 1500 : 2500;
+    if (t - pendingSince < limit) return;
+    var from = pendingFrom;
+    var acked = pendingAcked;
+    pendingMode = null; pendingFrom = null; pendingAcked = false;
+    var sm = st.mode;
+    if (sm !== null && sm !== mode) {
+      applyMode(sm, { send: true });
+      setFeedback('Mode change not confirmed — following drone (' + MODE_FULL[sm] + ').', 'warn', 5000);
+    } else if (!acked && from !== null && mode !== from) {
+      applyMode(from, { send: true });
+      setFeedback('Mode request timed out — reverted.', 'warn', 5000);
+    } else {
+      render();
+    }
+  }
+  function syncThrottleHold() {
+    if (thrHold !== null && !(mode === 0 && st.armed === true && st.flying === true)) {
+      thrHold = null;
+      recomputeSticks();
+      sendSticksNow();
+    }
+  }
+
+  // ---------- incoming protocol ----------
+  function onMessage(ev) {
+    var data = ev.data;
+    if (typeof data !== 'string') return;
+    var lines = data.split('\n');
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i].trim();
+      if (!line) continue;
+      var msg;
+      try { msg = JSON.parse(line); } catch (e) { continue; }
+      if (!msg || typeof msg !== 'object') continue;
+      try {
+        if (msg.type === 'state') handleState(msg);
+        else if (msg.type === 'ack') handleAck(msg);
+      } catch (e) { /* ignore malformed frame */ }
+    }
+  }
+  function handleState(msg) {
+    lastStateAt = now();
+    if (msg.mode !== undefined) {
+      var m = toInt(msg.mode);
+      if (m !== null && m >= 0 && m <= 2) st.mode = m;
+    }
+    st.armed = toBool(msg.armed);
+    st.auto_land = toBool(msg.auto_land);
+    st.land_reason = toInt(msg.land_reason);
+    st.text_api_killed = toBool(msg.text_api_killed);
+    st.text_api_session_active = toBool(msg.text_api_session_active);
+    st.flying = toBool(msg.flying);
+    st.ready = toBool(msg.ready);
+    st.tof_valid = toBool(msg.tof_valid);
+    st.flow_valid = toBool(msg.flow_valid);
+    st.roll = toNum(msg.roll);
+    st.pitch = toNum(msg.pitch);
+    st.yaw = toNum(msg.yaw);
+    st.x = toNum(msg.x);
+    st.y = toNum(msg.y);
+    st.z = toNum(msg.z);
+    st.vx = toNum(msg.vx);
+    st.vy = toNum(msg.vy);
+    st.vz = toNum(msg.vz);
+    st.tof = toNum(msg.tof);
+    st.max_height_m = toNum(msg.max_height_m);
+    var hb = toInt(msg.heartbeat_age_ms);
+    st.heartbeat_age_ms = hb !== null && hb < 0 ? 0 : hb;
+    st.heartbeat_ok = toBool(msg.heartbeat_ok);
+    hasState = true;
+
+    if (!stateSynced) { onFirstState(); return; }
+
+    if (st.text_api_killed === false && restartRequested === true) {
+      restartRequested = false;
+      setFeedback('Text API restarted — send Tello "command" to enter SDK mode.', 'ok', 6000);
+    }
+    applyServerMode(st.mode);
+    syncThrottleHold();
+    render();
+  }
+  function onFirstState() {
+    stateSynced = true;
+    clearHandshakeTimer();
+    dropFeedback();
+    pendingMode = null; pendingFrom = null; pendingAcked = false;
+    restartRequested = false;
+    var target = st.mode !== null ? st.mode : mode;
+    var armedFlying = st.armed === true && st.flying === true;
+    mode = target;
+    saveMode();
+    thrHold = (mode === 0 && armedFlying) ? 0 : null;
+    clearInputs();
+    recomputeSticks();
+    startSticksLoop();
+    render();
+  }
+  function handleAck(msg) {
+    var rawCmd = typeof msg.cmd === 'string' ? msg.cmd.trim().toLowerCase() : '';
+    var ok = toBool(msg.ok) === true;
+    var reason = reasonText(msg.reason);
+    if (!rawCmd) {
+      if (!ok) setFeedback('Command rejected' + (reason ? ': ' + reason : '.'), 'error');
+      return;
+    }
+    var first = rawCmd.split(/\s+/)[0];
+    var norm = first.replace(/[^a-z0-9]/g, '');
+    if (norm === 'mode' || norm.indexOf('mode') === 0) { handleModeAck(ok, reason); return; }
+    if (norm === 'ping') return;
+    if (norm === 'sticks') {
+      if (!ok) setFeedback('Stick packet rejected' + (reason ? ': ' + reason : '.'), 'error');
+      return;
+    }
+    if (norm === 'unlock') {
+      if (ok) setFeedback('Unlocked — motors armed.', 'ok');
+      else setFeedback('Unlock rejected: ' + (reason || 'no reason given'), 'error', 9000);
+      return;
+    }
+    if (norm === 'lock') {
+      if (ok) setFeedback('Locked — motors stopped.', 'ok');
+      else setFeedback('Lock rejected: ' + (reason || 'no reason given'), 'error', 9000);
+      return;
+    }
+    if (norm === 'takeover') {
+      if (ok) setFeedback('Take over sent — text API killed.', 'ok', 5000);
+      else setFeedback('Take over rejected: ' + (reason || 'no reason given'), 'error', 9000);
+      return;
+    }
+    if (norm === 'restartapi' || norm === 'restart') {
+      if (ok) {
+        if (st.text_api_killed === true) setFeedback('Restart Text API requested — waiting for text API to return…', 'info', 6000);
+        else if (!feedback) setFeedback('Restart Text API accepted.', 'ok');
+      } else {
+        restartRequested = false;
+        setFeedback('Restart Text API rejected: ' + (reason || 'no reason given'), 'error', 9000);
+      }
+      return;
+    }
+    if (!ok) setFeedback('Command "' + (rawCmd || '?') + '" rejected' + (reason ? ': ' + reason : '.'), 'error', 7000);
+  }
+  function handleModeAck(ok, reason) {
+    if (pendingMode !== null) {
+      var target = pendingMode;
+      if (ok) {
+        pendingAcked = true;
+        ackedAt = now();
+        setFeedback('Mode: ' + MODE_FULL[target] + '.', 'ok');
+        render();
+      } else {
+        var from = pendingFrom;
+        pendingMode = null; pendingFrom = null; pendingAcked = false;
+        setFeedback('Mode ' + MODE_FULL[target] + ' rejected: ' + (reason || 'no reason given'), 'error', 9000);
+        if (from !== null && from !== mode) applyMode(from, { send: true });
+        else render();
+      }
+      return;
+    }
+    if (!ok) setFeedback('Mode rejected: ' + (reason || 'no reason given'), 'error', 8000);
+    else if (st.mode !== null && st.mode === mode) setFeedback('Mode: ' + MODE_FULL[mode] + '.', 'ok');
+  }
+
+  // ---------- rendering ----------
+  function render() {
+    renderHeader();
+    renderBanner();
+    renderModes();
+    renderSticks();
+    renderButtons();
+    renderTelemetry();
+    renderFeedback();
+  }
+  function renderHeader() {
+    var armTxt, armCls;
+    if (st.armed === true) { armTxt = 'ARMED'; armCls = 'armed'; }
+    else if (st.armed === false) { armTxt = 'LOCKED'; armCls = 'locked'; }
+    else { armTxt = 'SYNC'; armCls = 'unknown'; }
+    if (!isOpen() && hasState) armCls += ' stale';
+    var armWant = 'badge arm-badge ' + armCls;
+    setText(el.armBadge, armTxt);
+    if (el.armBadge.className !== armWant) el.armBadge.className = armWant;
+    el.armBadge.title = st.armed === true ? 'Motors armed' : (st.armed === false ? 'Motors locked' : 'Waiting for telemetry');
+    renderLink();
+  }
+  function renderLink() {
+    var open = isOpen();
+    var t = now();
+    var kind, text;
+    if (suspended || document.visibilityState === 'hidden') { kind = 'idle'; text = 'Paused'; }
+    else if (open) {
+      if (stateSynced && lastStateAt) {
+        if (t - lastStateAt < 1500) { kind = 'ok'; text = 'Connected'; }
+        else if (t - lastStateAt < LINK_SHOW_MS) { kind = 'warn'; text = 'No telemetry'; }
+        else { kind = 'bad'; text = 'Stale link'; }
+      } else {
+        var age = t - (openedAt || t);
+        if (age < 1500) { kind = 'warn'; text = 'Connected'; }
+        else if (age < LINK_SHOW_MS + 500) { kind = 'warn'; text = 'No telemetry'; }
+        else { kind = 'bad'; text = 'Stale link'; }
+      }
+    } else if (wsState === 'connecting' || wsState === 'idle') { kind = 'warn'; text = 'Connecting…'; }
+    else if (wsState === 'reconnecting') { kind = 'warn'; text = 'Reconnecting…'; }
+    else { kind = 'bad'; text = 'Offline'; }
+    var want = 'badge link-badge ' + kind;
+    if (el.linkBadge.className !== want) el.linkBadge.className = want;
+    setText(el.linkText, text);
+  }
+  function renderBanner() {
+    var t = now();
+    var open = isOpen();
+    var kind = '', text = '';
+    if (suspended || document.visibilityState === 'hidden') {
+      /* hidden */
+    } else if (!open) {
+      if (wsState === 'connecting' || wsState === 'idle') { kind = 'info'; text = 'Connecting to drone…'; }
+      else if (navigator.onLine === false) { kind = 'bad'; text = 'Phone offline — join the drone Wi-Fi AP; this page reconnects automatically.'; }
+      else { kind = 'warn'; text = 'Not connected — reconnecting…'; }
+    } else if (!stateSynced || !lastStateAt) {
+      if (openedAt && t - openedAt > 1500) { kind = 'warn'; text = 'Connected, but no telemetry from the drone yet…'; }
+    } else if (t - lastStateAt > LINK_SHOW_MS) {
+      kind = 'bad'; text = 'No telemetry — link may be down; reconnecting…';
+    } else if (st.auto_land === true) {
+      kind = 'bad'; text = 'Auto-land active: ' + landReasonLong(st.land_reason) + '. Press Lock to stop motors.';
+    } else if (st.text_api_killed === true) {
+      kind = 'warn'; text = 'Text API killed — Tello SDK disabled. Press Restart Text API to re-enable.';
+    }
+    var showBanner = !!text;
+    if (el.app.classList.contains('has-banner') !== showBanner) el.app.classList.toggle('has-banner', showBanner);
+    if (!text) {
+      if (!el.banner.hidden) el.banner.hidden = true;
+      return;
+    }
+    var key = kind + '|' + text;
+    if (el.banner.hidden || el.banner.dataset.k !== key) {
+      el.banner.hidden = false;
+      el.banner.className = 'banner ' + kind;
+      el.banner.dataset.k = key;
+      setText(el.bannerText, text);
+    }
+  }
+  function renderChip(chip, textEl, name, valid) {
+    var kind, label;
+    if (valid === true) { kind = 'ok'; label = name + ' OK'; }
+    else if (valid === false) { kind = 'bad'; label = name + ' FAIL'; }
+    else { kind = 'idle'; label = name + ' —'; }
+    var want = 'chip ' + kind + (isLive() ? '' : ' stale');
+    if (chip.className !== want) chip.className = want;
+    setText(textEl, label);
+    chip.title = name + ' sensor ' + (valid === true ? 'valid' : valid === false ? 'invalid' : 'status unknown');
+  }
+  function renderModes() {
+    var ready = controlReady();
+    var p = pendingMode;
+    for (var i = 0; i < el.modeBtns.length; i++) {
+      var btn = el.modeBtns[i];
+      var m = Number(btn.dataset.mode);
+      var active = mode === m;
+      var pending = p === m;
+      var ok = isModeAvailable(m);
+      var disabled = !ready || !ok || p !== null;
+      if (btn.disabled !== disabled) btn.disabled = disabled;
+      if (btn.classList.contains('active') !== active) btn.classList.toggle('active', active);
+      if (btn.classList.contains('pending') !== pending) btn.classList.toggle('pending', pending);
+      if (btn.classList.contains('unavailable') !== !ok) btn.classList.toggle('unavailable', !ok);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      var title;
+      if (!ok) title = MODE_FULL[m] + ' unavailable — ' + modeUnavailableWhy(m);
+      else if (!isOpen()) title = MODE_FULL[m] + ' — not connected';
+      else if (p !== null) title = MODE_FULL[m] + ' — switching…';
+      else title = 'Switch to ' + MODE_FULL[m] + ' mode';
+      if (btn.title !== title) btn.title = title;
+      var sub = btn.querySelector('.mode-sub');
+      if (sub) setText(sub, ok ? MODE_SUB[m] : 'unavailable');
+    }
+    renderChip(el.tofChip, el.tofChipText, 'ToF', st.tof_valid);
+    renderChip(el.flowChip, el.flowChipText, 'Flow', st.flow_valid);
+    setText(el.modeDesc, modeDescription());
+  }
+  function renderSticks() {
+    el.knobLeft.style.left = (50 + sticks.yaw * 33) + '%';
+    el.knobLeft.style.top = (50 - sticks.thr * 33) + '%';
+    el.knobRight.style.left = (50 + sticks.roll * 33) + '%';
+    el.knobRight.style.top = (50 - sticks.pitch * 33) + '%';
+    if (el.padLeft.classList.contains('active') !== sticks.leftActive) el.padLeft.classList.toggle('active', sticks.leftActive);
+    if (el.padRight.classList.contains('active') !== sticks.rightActive) el.padRight.classList.toggle('active', sticks.rightActive);
+    setText(el.leftVals, 'T ' + fnum(sticks.thr, 2) + ' · Y ' + fnum(sticks.yaw, 2));
+    setText(el.rightVals, 'P ' + fnum(sticks.pitch, 2) + ' · R ' + fnum(sticks.roll, 2));
+    var tag, low = false, hold = false;
+    if (mode === 0) {
+      if (thrHold !== null) { tag = 'hold ' + fnum(thrHold, 2); hold = true; }
+      else { tag = 'rest low'; low = true; }
+    } else tag = 'rest center';
+    setText(el.restTag, tag);
+    if (el.restTag.classList.contains('low') !== low) el.restTag.classList.toggle('low', low);
+    if (el.restTag.classList.contains('hold') !== hold) el.restTag.classList.toggle('hold', hold);
+  }
+  function renderButtons() {
+    var open = isOpen();
+    var ready = controlReady();
+    var armed = st.armed === true;
+    el.btnUnlock.disabled = !ready || armed;
+    el.btnUnlock.title = armed ? 'Already armed — use Lock to stop motors' : (!open ? 'Not connected' : 'Arm motors (firmware validates sticks, sensors and link)');
+    el.btnLock.disabled = false;
+    if (el.btnLock.classList.contains('urgent') !== armed) el.btnLock.classList.toggle('urgent', armed);
+    el.btnLock.title = armed ? 'STOP all motors immediately' : 'Stop all motors immediately (always available)';
+    el.btnTakeover.disabled = false;
+    var session = st.text_api_session_active === true;
+    if (el.btnTakeover.classList.contains('attention') !== session) el.btnTakeover.classList.toggle('attention', session);
+    var killed = st.text_api_killed === true;
+    el.btnRestart.disabled = !killed;
+    el.btnRestart.title = killed ? 'Re-enable the Tello text API (new Tello "command" handshake required)' : 'Text API is not killed';
+  }
+  function setVal(node, text, cls) {
+    setText(node, text);
+    var want = 'v' + (cls ? ' ' + cls : '');
+    if (node.className !== want) node.className = want;
+  }
+  function renderTelemetry() {
+    var t = now();
+    var open = isOpen();
+    var live = isLive();
+    if (el.telemetry.classList.contains('stale') !== !live) el.telemetry.classList.toggle('stale', !live);
+
+    var linkTxt, linkCls;
+    if (suspended || document.visibilityState === 'hidden') { linkTxt = 'Paused'; linkCls = 'dim'; }
+    else if (!open) {
+      if (wsState === 'connecting' || wsState === 'idle') { linkTxt = 'Connecting'; linkCls = 'warn'; }
+      else { linkTxt = 'Retry'; linkCls = 'bad'; }
+    } else if (!stateSynced || !lastStateAt || t - lastStateAt >= LINK_SHOW_MS) { linkTxt = 'Stale'; linkCls = 'bad'; }
+    else if (t - lastStateAt >= 1500) { linkTxt = 'Stale'; linkCls = 'warn'; }
+    else { linkTxt = 'Online'; linkCls = 'ok'; }
+    setVal(el.vLink, linkTxt, linkCls);
+
+    setVal(el.vMode, MODE_NAMES[mode], 'accent');
+
+    if (st.armed === true) setVal(el.vArmed, 'ARMED', 'bad');
+    else if (st.armed === false) setVal(el.vArmed, 'LOCKED', 'ok');
+    else setVal(el.vArmed, '—', 'dim');
+
+    if (st.auto_land === true) setVal(el.vAuto, landReasonShort(st.land_reason), 'bad');
+    else if (st.auto_land === false) setVal(el.vAuto, 'OFF', 'dim');
+    else setVal(el.vAuto, '—', 'dim');
+
+    if (st.text_api_killed === true) setVal(el.vText, 'KILLED', 'warn');
+    else if (st.text_api_killed === false) {
+      if (st.text_api_session_active === true) setVal(el.vText, 'ACTIVE', 'accent');
+      else setVal(el.vText, 'IDLE', 'dim');
+    } else setVal(el.vText, '—', 'dim');
+
+    if (!hasState || st.flying === null) setVal(el.vFlight, '—', 'dim');
+    else if (st.flying === true) setVal(el.vFlight, 'FLYING', 'bad');
+    else if (st.ready === true) setVal(el.vFlight, 'READY', 'ok');
+    else if (st.ready === false) setVal(el.vFlight, 'NOT RDY', 'warn');
+    else setVal(el.vFlight, '—', 'dim');
+
+    if (!hasState || st.heartbeat_age_ms === null || st.heartbeat_ok === null) setVal(el.vHb, '—', 'dim');
+    else {
+      var age = st.heartbeat_age_ms;
+      var hbOk = st.heartbeat_ok === true;
+      var ageTxt;
+      if (age >= 4294967290 || age >= 60000) ageTxt = 'no sticks';
+      else if (age >= 10000) ageTxt = (age / 1000).toFixed(1) + ' s';
+      else ageTxt = age + ' ms';
+      setVal(el.vHb, (hbOk ? 'OK' : 'LOST') + ' · ' + ageTxt, hbOk ? 'ok' : 'bad');
+    }
+
+    setVal(el.vRoll, fnum(st.roll, 1), '');
+    setVal(el.vPitch, fnum(st.pitch, 1), '');
+    setVal(el.vYaw, fnum(st.yaw, 1), '');
+    setVal(el.vMaxH, fnum(st.max_height_m, 2), '');
+    setVal(el.vX, fnum(st.x, 2), '');
+    setVal(el.vY, fnum(st.y, 2), '');
+    setVal(el.vZ, fnum(st.z, 2), '');
+    setVal(el.vTof, fnum(st.tof, 2), '');
+
+    var tofTxt = st.tof_valid === true ? 'OK' : (st.tof_valid === false ? 'FAIL' : '—');
+    var flowTxt = st.flow_valid === true ? 'OK' : (st.flow_valid === false ? 'FAIL' : '—');
+    var sensorCls = 'dim';
+    if (st.tof_valid === true && st.flow_valid === true) sensorCls = 'ok';
+    else if (st.tof_valid === false || st.flow_valid === false) sensorCls = 'bad';
+    else if (st.tof_valid !== null || st.flow_valid !== null) sensorCls = 'warn';
+    setVal(el.vSensors, 'ToF ' + tofTxt + ' · Flow ' + flowTxt, sensorCls);
+
+    if (st.vx === null && st.vy === null && st.vz === null) setVal(el.vVel, '—', 'dim');
+    else setVal(el.vVel, fnum(st.vx, 2) + ' / ' + fnum(st.vy, 2) + ' / ' + fnum(st.vz, 2), '');
+  }
+
+  // ---------- WebSocket lifecycle ----------
+  function wsUrl() {
+    try {
+      var q = new URLSearchParams(window.location.search).get('ws');
+      if (q && /^wss?:\/\//i.test(q)) return q;
+    } catch (e) {}
+    var loc = window.location;
+    var proto = loc.protocol === 'https:' ? 'wss:' : 'ws:';
+    var host = loc.host || 'localhost';
+    return proto + '//' + host + '/ws';
+  }
+  function clearReconnectTimer() { if (reconnectTimer !== null) { clearTimeout(reconnectTimer); reconnectTimer = null; } }
+  function clearHandshakeTimer() { if (handshakeTimer !== null) { clearTimeout(handshakeTimer); handshakeTimer = null; } }
+  function scheduleReconnect() {
+    if (suspended || document.visibilityState === 'hidden') return;
+    if (reconnectTimer !== null) return;
+    reconnectTimer = setTimeout(function () { reconnectTimer = null; connect(); }, RECONNECT_MS);
+  }
+  function connect() {
+    if (suspended || document.visibilityState === 'hidden') return;
+    if (ws && (ws.readyState === 0 || ws.readyState === 1)) return;
+    clearReconnectTimer();
+    wsState = 'connecting';
+    stateSynced = false;
+    openedAt = now();
+    render();
+    var sock;
+    try { sock = new WebSocket(wsUrl()); }
+    catch (e) { wsState = 'reconnecting'; render(); scheduleReconnect(); return; }
+    ws = sock;
+    sock.onopen = function () {
+      if (ws !== sock) return;
+      wsState = 'open';
+      openedAt = now();
+      lastStateAt = 0;
+      stateSynced = false;
+      sendRaw('ping');
+      clearHandshakeTimer();
+      handshakeTimer = setTimeout(function () {
+        handshakeTimer = null;
+        if (!isOpen() || stateSynced) return;
+        sendRaw('ping');
+        startSticksLoop();
+      }, HANDSHAKE_MS);
+      render();
+    };
+    sock.onmessage = function (ev) { if (ws === sock) onMessage(ev); };
+    sock.onclose = function () { if (ws === sock) onClose(); };
+    sock.onerror = function () { if (ws === sock) { try { sock.close(); } catch (e) {} } };
+  }
+  function detachSocket() {
+    var sock = ws;
+    ws = null;
+    if (sock) {
+      sock.onopen = sock.onmessage = sock.onclose = sock.onerror = null;
+      try { sock.close(); } catch (e) {}
+    }
+  }
+  function onClose() {
+    ws = null;
+    clearHandshakeTimer();
+    stopSticksLoop();
+    dropFeedback();
+    stateSynced = false;
+    pendingMode = null; pendingFrom = null; pendingAcked = false;
+    clearInputs();
+    recomputeSticks();
+    if (suspended || document.visibilityState === 'hidden') { wsState = 'suspended'; render(); return; }
+    wsState = 'reconnecting';
+    render();
+    scheduleReconnect();
+  }
+  function forceReconnect() {
+    detachSocket();
+    clearHandshakeTimer();
+    stopSticksLoop();
+    dropFeedback();
+    stateSynced = false;
+    pendingMode = null; pendingFrom = null; pendingAcked = false;
+    clearInputs();
+    recomputeSticks();
+    if (suspended || document.visibilityState === 'hidden') { wsState = 'suspended'; render(); return; }
+    wsState = 'reconnecting';
+    render();
+    scheduleReconnect();
+  }
+  function suspend() {
+    if (suspended) return;
+    suspended = true;
+    clearReconnectTimer();
+    clearHandshakeTimer();
+    stopSticksLoop();
+    dropFeedback();
+    stateSynced = false;
+    pendingMode = null; pendingFrom = null; pendingAcked = false;
+    detachSocket();
+    clearInputs();
+    recomputeSticks();
+    wsState = 'suspended';
+    render();
+  }
+  function resume() {
+    if (document.visibilityState === 'hidden') return;
+    if (ws && (ws.readyState === 0 || ws.readyState === 1)) { wsState = ws.readyState === 1 ? 'open' : 'connecting'; suspended = false; render(); return; }
+    suspended = false;
+    if (!ws) { wsState = 'idle'; render(); }
+    connect();
+  }
+
+  // ---------- pointer input ----------
+  function bindPad(pad, side) {
+    pad.addEventListener('pointerdown', function (e) {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (pointers[side] !== null) return;
+      e.preventDefault();
+      pointers[side] = { id: e.pointerId };
+      try { pad.setPointerCapture(e.pointerId); } catch (err) {}
+      updatePointer(side, e);
+      recomputeSticks();
+      renderSticks();
+      renderFeedback();
+      if (isOpen()) sendSticksNow();
+    });
+    pad.addEventListener('pointermove', function (e) {
+      if (!pointers[side] || pointers[side].id !== e.pointerId) return;
+      e.preventDefault();
+      updatePointer(side, e);
+      recomputeSticks();
+      renderSticks();
+      renderFeedback();
+      if (isOpen() && now() - lastStickSendAt >= 40) sendSticksNow();
+    });
+    function end(e) {
+      if (!pointers[side] || pointers[side].id !== e.pointerId) return;
+      pointers[side] = null;
+      axes[side] = { x: 0, y: 0 };
+      try { if (pad.hasPointerCapture && pad.hasPointerCapture(e.pointerId)) pad.releasePointerCapture(e.pointerId); } catch (err) {}
+      recomputeSticks();
+      renderSticks();
+      renderFeedback();
+      if (isOpen()) sendSticksNow();
+    }
+    pad.addEventListener('pointerup', end);
+    pad.addEventListener('pointercancel', end);
+    pad.addEventListener('lostpointercapture', end);
+    pad.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    pad.addEventListener('dragstart', function (e) { e.preventDefault(); });
+  }
+
+  // ---------- keyboard input ----------
+  function keyFromEvent(e) {
+    var k = e.code && KEYMAP[e.code];
+    if (!k) {
+      var key = typeof e.key === 'string' ? e.key.toLowerCase() : '';
+      k = KEYMAP_FALLBACK[key];
+    }
+    return k || null;
+  }
+  function onKeyDown(e) {
+    if (e.key === 'Escape' && helpOpen) { e.preventDefault(); closeHelp(); return; }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    var k = keyFromEvent(e);
+    if (!k) return;
+    if (helpOpen || !controlReady()) return;
+    e.preventDefault();
+    if (e.repeat || keys[k]) return;
+    keys[k] = true;
+    recomputeSticks();
+    renderSticks();
+    renderFeedback();
+    sendSticksNow();
+  }
+  function onKeyUp(e) {
+    var k = keyFromEvent(e);
+    if (!k) return;
+    if (keys[k]) {
+      keys[k] = false;
+      recomputeSticks();
+      renderSticks();
+      renderFeedback();
+      if (isOpen()) sendSticksNow();
+      if (controlReady() && !helpOpen) e.preventDefault();
+    }
+  }
+  function onBlur() {
+    var had = anyKeys() || pointers.left !== null || pointers.right !== null;
+    clearInputs();
+    if (had) {
+      recomputeSticks();
+      renderSticks();
+      renderFeedback();
+      if (isOpen()) sendSticksNow();
+    }
+  }
+
+  // ---------- help ----------
+  function openHelp() {
+    if (helpOpen) return;
+    helpOpen = true;
+    el.helpOverlay.hidden = false;
+    el.helpBtn.setAttribute('aria-expanded', 'true');
+    try { el.helpClose.focus(); } catch (e) {}
+  }
+  function closeHelp() {
+    if (!helpOpen) return;
+    helpOpen = false;
+    el.helpOverlay.hidden = true;
+    el.helpBtn.setAttribute('aria-expanded', 'false');
+    try { el.helpBtn.focus(); } catch (e) {}
+  }
+
+  // ---------- init ----------
+  function cacheRefs() {
+    var ids = ['app', 'armBadge', 'linkBadge', 'linkText', 'banner', 'bannerText', 'modeDesc', 'tofChip', 'tofChipText', 'flowChip', 'flowChipText', 'padLeft', 'padRight', 'knobLeft', 'knobRight', 'restTag', 'leftVals', 'rightVals', 'btnUnlock', 'btnLock', 'btnTakeover', 'btnRestart', 'msgLine', 'telemetry', 'vLink', 'vMode', 'vArmed', 'vAuto', 'vText', 'vFlight', 'vHb', 'vRoll', 'vPitch', 'vYaw', 'vMaxH', 'vX', 'vY', 'vZ', 'vTof', 'vSensors', 'vVel', 'helpBtn', 'helpOverlay', 'helpClose'];
+    for (var i = 0; i < ids.length; i++) el[ids[i]] = $(ids[i]);
+    el.modeBtns = Array.prototype.slice.call(document.querySelectorAll('.mode-btn'));
+  }
+  function bindEvents() {
+    bindPad(el.padLeft, 'left');
+    bindPad(el.padRight, 'right');
+
+    el.modeBtns.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        if (!btn.disabled) requestMode(Number(btn.dataset.mode));
+      });
+    });
+    el.btnUnlock.addEventListener('click', function () {
+      if (el.btnUnlock.disabled) return;
+      clearFeedback();
+      sendCommand('unlock');
+    });
+    el.btnLock.addEventListener('click', function () {
+      clearFeedback();
+      sendCommand('lock');
+    });
+    el.btnTakeover.addEventListener('click', function () {
+      clearFeedback();
+      sendCommand('takeover');
+    });
+    el.btnRestart.addEventListener('click', function () {
+      if (el.btnRestart.disabled) return;
+      clearFeedback();
+      restartRequested = true;
+      if (!sendCommand('restart_api')) restartRequested = false;
+    });
+
+    el.helpBtn.addEventListener('click', openHelp);
+    el.helpClose.addEventListener('click', closeHelp);
+    el.helpOverlay.addEventListener('click', function (e) { if (e.target === el.helpOverlay) closeHelp(); });
+
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'hidden') suspend();
+      else resume();
+    });
+    window.addEventListener('pagehide', function () { suspend(); });
+    window.addEventListener('pageshow', function (e) {
+      if ((e.persisted || suspended) && document.visibilityState !== 'hidden') resume();
+    });
+    window.addEventListener('beforeunload', function () { suspend(); });
+    window.addEventListener('blur', onBlur);
+    window.addEventListener('online', function () {
+      if (!suspended && document.visibilityState !== 'hidden') { clearReconnectTimer(); connect(); }
+    });
+    window.addEventListener('offline', function () { render(); });
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+
+    document.addEventListener('touchmove', function (e) {
+      var t = e.target;
+      if (t && t.closest && t.closest('.pad')) e.preventDefault();
+    }, { passive: false });
+    document.addEventListener('gesturestart', function (e) { e.preventDefault(); });
+  }
+  function init() {
+    cacheRefs();
+    bindEvents();
+    recomputeSticks();
+    render();
+    if (document.visibilityState === 'hidden') {
+      suspended = true;
+      wsState = 'suspended';
+      render();
+    } else {
+      suspended = false;
+      connect();
+    }
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>

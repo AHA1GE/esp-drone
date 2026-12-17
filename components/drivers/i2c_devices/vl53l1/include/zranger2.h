@@ -30,5 +30,7 @@ void zRanger2Init(void);
 
 bool zRanger2Test(void);
 void zRanger2Task(void* arg);
+bool zRanger2IsValid(void);
+float zRanger2GetRangeM(void);
 
 #endif /* _ZRANGER2_H_ */

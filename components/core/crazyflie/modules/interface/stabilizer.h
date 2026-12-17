@@ -64,5 +64,15 @@ void stabilizerResetEmergencyStop();
  */
 void stabilizerSetEmergencyStopTimeout(int timeout);
 
+/**
+ * Copy the latest published state estimate for other tasks.
+ * @return false until the stabilizer loop has produced its first state.
+ */
+bool stabilizerGetState(state_t *state);
+
+/**
+ * Latest controller thrust output (raw stabilizer thrust units).
+ */
+float stabilizerGetLastThrust(void);
 
 #endif /* STABILIZER_H_ */

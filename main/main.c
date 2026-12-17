@@ -31,6 +31,8 @@
 #include "platform.h"
 #include "system.h"
 #include "flashlog.h"
+#include "flight_mode.h"
+#include "web_ui.h"
 #define DEBUG_MODULE "APP_MAIN"
 #include "debug_cf.h"
 
@@ -58,6 +60,11 @@ void app_main()
     if (platformInit() == false) {
         while (1);//if  firmware is running on the wrong hardware, Halt
     }
+
+    /* Start the flight-mode manager and the drone-hosted control UI. Both
+     * tasks wait for the system/network to come up. */
+    flight_mode_init();
+    web_ui_start();
 
     /*launch the system task */
     systemLaunch();

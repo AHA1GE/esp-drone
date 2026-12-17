@@ -465,5 +465,59 @@ menu "ESPDrone Config"
                 GPIO number (IOxx) MOTOR04_PIN
     endmenu
 
+    menu "flight mode"
+        config FLIGHT_MODE_MAX_HEIGHT_CM
+            int "Maximum assisted height (cm)"
+            range 30 250
+            default 150
+            help
+                Hard ceiling for Height and Absolute Position modes. Keep a safety
+                margin below the usable ToF/flow ceiling.
+
+        config FLIGHT_MODE_MAX_XY_RADIUS_CM
+            int "Maximum horizontal distance from takeoff (cm) in Absolute Position mode"
+            range 50 1000
+            default 300
+
+        config FLIGHT_MODE_MAX_ANGLE_DEG
+            int "Maximum roll/pitch angle in Angle and Height modes (deg)"
+            range 5 35
+            default 15
+
+        config FLIGHT_MODE_MAX_YAW_RATE_DPS
+            int "Maximum yaw rate (deg/s)"
+            range 30 300
+            default 90
+
+        config FLIGHT_MODE_MAX_XY_SPEED_CMS
+            int "Maximum horizontal stick speed request (cm/s)"
+            range 20 200
+            default 80
+
+        config FLIGHT_MODE_MAX_Z_SPEED_CMS
+            int "Maximum vertical stick speed request (cm/s)"
+            range 10 150
+            default 50
+
+        config FLIGHT_MODE_AUTO_LAND_SPEED_CMS
+            int "Auto-land descent speed (cm/s)"
+            range 10 100
+            default 25
+
+        config FLIGHT_MODE_LINK_LOSS_TIMEOUT_MS
+            int "Web UI heartbeat/stick loss auto-land timeout (ms)"
+            range 500 10000
+            default 3000
+
+        config FLIGHT_MODE_SENSOR_LOSS_TIMEOUT_MS
+            int "Sensor-loss debounce before auto-land (ms)"
+            range 100 2000
+            default 300
+
+        config FLIGHT_MODE_AUTO_LAND_OPEN_LOOP_MS
+            int "ToF-loss open-loop auto-land timeout (ms)"
+            range 3000 15000
+            default 8000
+    endmenu
 
 endmenu

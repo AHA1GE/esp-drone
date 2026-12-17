@@ -64,6 +64,8 @@ static bool isInit1 = false;
 static bool isInit2 = false;
 
 motionBurst_t currentMotion;
+static volatile bool flowFreshValid = false;
+static volatile TickType_t flowLastTick = 0;
 
 // Disables pushing the flow measurement in the EKF
 static bool useFlowDisabled = false;
@@ -102,6 +104,8 @@ static void flowdeckTask(void *param)
 #endif
 
         pmw3901ReadMotion(NCS_PIN, &currentMotion);
+        flowLastTick = xTaskGetTickCount();
+        flowFreshValid = (currentMotion.observation == 0xBF);
 
         // Flip motion information to comply with sensor mounting
         // (might need to be changed if mounted differently)
@@ -247,6 +251,12 @@ bool flowdeck2Test()
     //const DeckDriver *zRanger = deckFindDriverByName("bcZRanger2");
 
     return isInit2;//zRanger->test();
+}
+
+bool flowdeck2IsValid(void)
+{
+    return isInit2 && flowFreshValid &&
+           ((xTaskGetTickCount() - flowLastTick) < pdMS_TO_TICKS(100));
 }
 
 LOG_GROUP_START(motion)

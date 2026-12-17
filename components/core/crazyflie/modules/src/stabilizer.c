@@ -65,6 +65,11 @@ static int emergencyStopTimeout = EMERGENCY_STOP_TIMEOUT_DISABLED;
 
 static bool checkStops;
 
+static state_t publishedState;
+static volatile bool publishedStateValid = false;
+static portMUX_TYPE publishedStateMux = portMUX_INITIALIZER_UNLOCKED;
+static volatile float lastControlThrust = 0.0f;
+
 #define PROPTEST_NBR_OF_VARIANCE_VALUES   100
 static bool startPropTest = false;
 
@@ -305,6 +310,12 @@ static void stabilizerTask(void* param)
 
       stateEstimator(&state, &sensorData, &control, tick);
       compressState();
+      if ((tick % 5) == 0) {
+        portENTER_CRITICAL(&publishedStateMux);
+        publishedState = state;
+        publishedStateValid = true;
+        portEXIT_CRITICAL(&publishedStateMux);
+      }
 
       commanderGetSetpoint(&setpoint, &state);
       if (setpoint.timestamp != 0) {
@@ -316,6 +327,7 @@ static void stabilizerTask(void* param)
       //collisionAvoidanceUpdateSetpoint(&setpoint, &sensorData, &state, tick);
 
       controller(&control, &setpoint, &sensorData, &state, tick);
+      lastControlThrust = control.thrust;
 
       checkEmergencyStopTimeout();
 
@@ -402,6 +414,24 @@ void stabilizerSetEmergencyStopTimeout(int timeout)
 {
   emergencyStop = false;
   emergencyStopTimeout = timeout;
+}
+
+bool stabilizerGetState(state_t *out)
+{
+  if (out == NULL) {
+    return false;
+  }
+  bool valid;
+  portENTER_CRITICAL(&publishedStateMux);
+  *out = publishedState;
+  valid = publishedStateValid;
+  portEXIT_CRITICAL(&publishedStateMux);
+  return valid;
+}
+
+float stabilizerGetLastThrust(void)
+{
+  return lastControlThrust;
 }
 
 static float variance(float *buffer, uint32_t length)
