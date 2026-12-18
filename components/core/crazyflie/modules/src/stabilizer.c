@@ -348,6 +348,7 @@ static void stabilizerTask(void* param)
         extern motionBurst_t currentMotion;
         flashlog_record_t rec;
         memset(&rec, 0, sizeof(rec));
+        flashLogFillReserved(rec.reserved);
         rec.tick_ms = (uint32_t)(xTaskGetTickCount() * portTICK_PERIOD_MS);
         rec.px = state.position.x;
         rec.py = state.position.y;

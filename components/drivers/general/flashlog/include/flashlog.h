@@ -47,3 +47,13 @@ void flashLogStart(void);
 /* Enqueue one record (non-blocking). Records are accepted until
  * FLASHLOG_MAX_RECORDS have been stored. */
 void flashLogRecord(const flashlog_record_t *rec);
+
+/* Diagnostic bytes copied into flashlog_record_t.reserved[3] of each sample:
+ *   [0] active auto-land reason (0 = not auto-landing)
+ *   [1] flags: b0 armed, b1 auto_land, b2 tof_valid, b3 flow_valid,
+ *              b4 sensor_bad, b5 link heartbeat ok, b6 text API session,
+ *              b7 text API killed
+ *   [2] link heartbeat age / 40 ms (saturates at 255 = ~10.2 s)
+ */
+void flashLogSetDiag(uint8_t d0, uint8_t d1, uint8_t d2);
+void flashLogFillReserved(uint8_t out[3]);

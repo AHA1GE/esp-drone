@@ -57,6 +57,17 @@ extern const char index_html_end[] asm("_binary_index_html_end");
 
 static httpd_handle_t s_server;
 static bool s_started;
+/* Control WebSocket is bound to the first visitor; other visitors get a hint.
+ * A quiet owner can be replaced by a reconnecting page after 600 ms (the page
+ * sends stick frames every 50 ms); the owner is considered gone after 3 s,
+ * which releases the page-owned text-API state. */
+static int s_ws_owner_fd = -1;
+static volatile TickType_t s_ws_owner_last_frame;
+#define WEB_UI_OWNER_STALE_MS 600
+#define WEB_UI_OWNER_GONE_MS  3000
+#define WEB_UI_KEEPALIVE_IDLE_S 5
+#define WEB_UI_KEEPALIVE_INTERVAL_S 2
+#define WEB_UI_KEEPALIVE_COUNT 3
 
 typedef struct {
     int fd;
@@ -83,17 +94,19 @@ static int format_state_json(char *buf, size_t buf_size)
     int n = snprintf(buf, buf_size,
                      "{\"type\":\"state\",\"mode\":%d,\"armed\":%s,\"auto_land\":%s,"
                      "\"land_reason\":%d,\"text_api_killed\":%s,\"text_api_session_active\":%s,"
-                     "\"flying\":%s,\"ready\":%s,\"tof_valid\":%s,\"flow_valid\":%s,"
+                     "\"flying\":%s,\"ready\":%s,\"wifi_connected\":%s,"
+                     "\"tof_valid\":%s,\"flow_valid\":%s,"
                      "\"tof_present\":%s,\"flow_present\":%s,"
                      "\"roll\":%.2f,\"pitch\":%.2f,\"yaw\":%.2f,"
                      "\"x\":%.3f,\"y\":%.3f,\"z\":%.3f,"
                      "\"vx\":%.2f,\"vy\":%.2f,\"vz\":%.2f,"
-                     "\"tof\":%.3f,\"max_height_m\":%.2f,"
+                     "\"tof\":%.3f,\"battery_v\":%.2f,\"max_height_m\":%.2f,"
                      "\"heartbeat_age_ms\":%" PRIu32 ",\"heartbeat_ok\":%s}",
                      (int)st.mode, bool_json(st.armed), bool_json(st.auto_land),
                      (int)st.land_reason, bool_json(st.text_api_killed),
                      bool_json(st.text_api_session_active), bool_json(st.flying),
-                     bool_json(st.ready), bool_json(st.tof_valid), bool_json(st.flow_valid),
+                     bool_json(st.ready), bool_json(st.wifi_connected),
+                     bool_json(st.tof_valid), bool_json(st.flow_valid),
                      bool_json(st.tof_present), bool_json(st.flow_present),
                      (double)finite_or_zero(st.roll_deg),
                      (double)finite_or_zero(st.pitch_deg),
@@ -105,6 +118,7 @@ static int format_state_json(char *buf, size_t buf_size)
                      (double)finite_or_zero(st.vy_mps),
                      (double)finite_or_zero(st.vz_mps),
                      (double)finite_or_zero(st.tof_m),
+                     (double)finite_or_zero(st.battery_v),
                      (double)finite_or_zero(st.max_height_m),
                      (uint32_t)st.heartbeat_age_ms, bool_json(st.heartbeat_ok));
     if (n < 0 || (size_t)n >= buf_size) {
@@ -294,6 +308,13 @@ static esp_err_t handle_ws_command(httpd_req_t *req, char *line)
     const char *cmd = tokens[0];
 
     if (strcmp(cmd, "sticks") == 0) {
+        if (flight_mode_text_api_session_active()) {
+            /* Tello SDK owns control while its session is active. */
+            if (state_rate_allow(httpd_req_to_sockfd(req))) {
+                return ws_send_state(req);
+            }
+            return ESP_OK;
+        }
         flight_sticks_t sticks;
         if (ntok != 5 || !parse_stick(tokens[1], &sticks.thr) ||
             !parse_stick(tokens[2], &sticks.yaw) || !parse_stick(tokens[3], &sticks.pitch) ||
@@ -312,6 +333,9 @@ static esp_err_t handle_ws_command(httpd_req_t *req, char *line)
         if (ntok != 2 || !parse_mode(tokens[1], &mode)) {
             return ws_send_ack(req, "mode", false, "bad_command");
         }
+        if (flight_mode_text_api_session_active()) {
+            return ack_and_state(req, "mode", false, "text_api_active");
+        }
         const char *reason = NULL;
         bool ok = flight_mode_set_mode(mode, &reason);
         ESP_LOGI(TAG, "mode %s -> %s%s%s", tokens[1], ok ? "ok" : "rejected",
@@ -319,42 +343,38 @@ static esp_err_t handle_ws_command(httpd_req_t *req, char *line)
         return ack_and_state(req, "mode", ok, reason);
     }
 
-    if (strcmp(cmd, "unlock") == 0) {
+    if (strcmp(cmd, "arm") == 0) {
         if (ntok != 1) {
-            return ws_send_ack(req, "unlock", false, "bad_command");
+            return ws_send_ack(req, "arm", false, "bad_command");
+        }
+        if (flight_mode_text_api_session_active()) {
+            return ack_and_state(req, "arm", false, "text_api_active");
         }
         const char *reason = NULL;
-        bool ok = flight_mode_unlock(&reason);
-        ESP_LOGI(TAG, "unlock -> %s%s%s", ok ? "ok" : "rejected",
+        bool ok = flight_mode_arm(&reason);
+        ESP_LOGI(TAG, "arm -> %s%s%s", ok ? "ok" : "rejected",
                  ok ? "" : ": ", ok ? "" : reason);
-        return ack_and_state(req, "unlock", ok, reason);
+        return ack_and_state(req, "arm", ok, reason);
     }
 
-    if (strcmp(cmd, "lock") == 0) {
+    if (strcmp(cmd, "disarm") == 0) {
         if (ntok != 1) {
-            return ws_send_ack(req, "lock", false, "bad_command");
+            return ws_send_ack(req, "disarm", false, "bad_command");
         }
-        flight_mode_lock();
-        ESP_LOGI(TAG, "lock -> ok");
-        return ack_and_state(req, "lock", true, "");
+        flight_mode_disarm();
+        ESP_LOGI(TAG, "disarm -> ok");
+        return ack_and_state(req, "disarm", true, "");
     }
 
-    if (strcmp(cmd, "takeover") == 0) {
+    if (strcmp(cmd, "text_api_btn") == 0) {
         if (ntok != 1) {
-            return ws_send_ack(req, "takeover", false, "bad_command");
+            return ws_send_ack(req, "text_api_btn", false, "bad_command");
         }
-        flight_mode_take_over();
-        ESP_LOGI(TAG, "takeover -> ok");
-        return ack_and_state(req, "takeover", true, "");
-    }
-
-    if (strcmp(cmd, "restart_api") == 0) {
-        if (ntok != 1) {
-            return ws_send_ack(req, "restart_api", false, "bad_command");
-        }
-        flight_mode_restart_text_api();
-        ESP_LOGI(TAG, "restart_api -> ok");
-        return ack_and_state(req, "restart_api", true, "");
+        const char *reason = NULL;
+        bool ok = flight_mode_text_api_button(&reason);
+        ESP_LOGI(TAG, "text_api_btn -> %s%s%s", ok ? "ok" : "rejected",
+                 ok ? "" : ": ", ok ? "" : reason);
+        return ack_and_state(req, "text_api_btn", ok, reason);
     }
 
     if (strcmp(cmd, "ping") == 0) {
@@ -367,6 +387,38 @@ static esp_err_t handle_ws_command(httpd_req_t *req, char *line)
     return ws_send_ack(req, cmd, false, "bad_command");
 }
 
+static bool ws_fd_is_client(int fd)
+{
+    return s_server != NULL && fd >= 0 &&
+           httpd_ws_get_fd_info(s_server, fd) == HTTPD_WS_CLIENT_WEBSOCKET;
+}
+
+/* Keeper-task check (does not touch httpd state from another task). */
+static void ws_release_owner_if_gone(void)
+{
+    int owner = s_ws_owner_fd;
+    if (owner < 0) {
+        return;
+    }
+    TickType_t now = xTaskGetTickCount();
+    if ((now - s_ws_owner_last_frame) > pdMS_TO_TICKS(WEB_UI_OWNER_GONE_MS)) {
+        s_ws_owner_fd = -1;
+        ESP_LOGI(TAG, "WS owner fd %d left (idle)", owner);
+        flight_mode_web_owner_left();
+    }
+}
+
+static esp_err_t ws_send_hint(httpd_req_t *req)
+{
+    static const char hint[] = "{\"type\":\"hint\",\"reason\":\"another_controller\"}";
+    httpd_ws_frame_t frame;
+    memset(&frame, 0, sizeof(frame));
+    frame.type = HTTPD_WS_TYPE_TEXT;
+    frame.payload = (uint8_t *)hint;
+    frame.len = sizeof(hint) - 1;
+    return httpd_ws_send_frame(req, &frame);
+}
+
 static esp_err_t ws_handler(httpd_req_t *req)
 {
     /* A plain HTTP GET on /ws never reaches the frame path: handshake requests
@@ -377,6 +429,39 @@ static esp_err_t ws_handler(httpd_req_t *req)
         httpd_resp_set_hdr(req, "Upgrade", "websocket");
         return httpd_resp_send(req, "WebSocket upgrade required\n", HTTPD_RESP_USE_STRLEN);
     }
+
+    /* Only the first WebSocket visitor gets control; others get a hint.
+     * A reconnecting owner (dead fd or quiet > 600 ms) is replaced instead
+     * of being locked out by its own stale session. This runs in the httpd
+     * task, so httpd_ws_get_fd_info() is safe here. */
+    int fd = httpd_req_to_sockfd(req);
+    TickType_t now_tick = xTaskGetTickCount();
+    if (s_ws_owner_fd >= 0 && s_ws_owner_fd != fd) {
+        int old = s_ws_owner_fd;
+        bool alive = ws_fd_is_client(old);
+        bool stale = (now_tick - s_ws_owner_last_frame) > pdMS_TO_TICKS(WEB_UI_OWNER_STALE_MS);
+        if (!alive || stale) {
+            s_ws_owner_fd = -1;
+            ESP_LOGI(TAG, "WS owner fd %d released (%s); handing to fd %d",
+                     old, alive ? "stale" : "closed", fd);
+            if (!alive) {
+                flight_mode_web_owner_left();
+            }
+        }
+    }
+    if (s_ws_owner_fd < 0) {
+        s_ws_owner_fd = fd;
+        s_ws_owner_last_frame = now_tick;
+        ESP_LOGI(TAG, "WS control owner is fd %d", fd);
+    }
+    if (fd != s_ws_owner_fd) {
+        ws_send_hint(req);
+        ESP_LOGI(TAG, "WS visitor fd %d rejected with hint (owner fd %d)", fd, s_ws_owner_fd);
+        return ESP_FAIL;
+    }
+    s_ws_owner_last_frame = now_tick;
+    /* Any frame from the owner page proves the control link is alive. */
+    flight_mode_web_heartbeat();
 
     httpd_ws_frame_t frame;
     memset(&frame, 0, sizeof(frame));
@@ -488,6 +573,14 @@ static esp_err_t start_http_server(void)
     config.server_port = WEB_UI_HTTP_PORT;
     config.max_open_sockets = WEB_UI_MAX_SOCKETS;
     config.send_wait_timeout = WEB_UI_SEND_TIMEOUT_S;
+    /* Without LRU purge httpd stops accepting new connections once stale
+     * (vanished Wi-Fi clients) fill max_open_sockets, even though TCP
+     * connects still succeed - the page then just hangs forever. */
+    config.lru_purge_enable = true;
+    config.keep_alive_enable = true;
+    config.keep_alive_idle = WEB_UI_KEEPALIVE_IDLE_S;
+    config.keep_alive_interval = WEB_UI_KEEPALIVE_INTERVAL_S;
+    config.keep_alive_count = WEB_UI_KEEPALIVE_COUNT;
 
     httpd_handle_t server = NULL;
     esp_err_t err = httpd_start(&server, &config);
@@ -532,7 +625,12 @@ static void web_ui_task(void *arg)
         vTaskDelay(pdMS_TO_TICKS(WEB_UI_NETIF_RETRY_MS));
     }
 
-    vTaskDelete(NULL);
+    /* Keep watching the control WebSocket owner so its departure is noticed
+     * even when no new frames arrive. */
+    while (1) {
+        vTaskDelay(pdMS_TO_TICKS(250));
+        ws_release_owner_if_gone();
+    }
 }
 
 void web_ui_start(void)

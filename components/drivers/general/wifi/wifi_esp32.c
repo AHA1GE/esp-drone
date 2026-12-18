@@ -34,6 +34,12 @@
 #define UDP_SERVER_BUFSIZE      64
 
 static struct sockaddr_storage source_addr;
+static volatile uint8_t s_sta_count = 0;
+
+uint8_t wifi_esp32_get_sta_count(void)
+{
+    return s_sta_count;
+}
 
 static char WIFI_SSID[32] = "";
 static const char WIFI_PWD[] = CONFIG_WIFI_PASSWORD;
@@ -73,10 +79,16 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base,
 {
     if (event_id == WIFI_EVENT_AP_STACONNECTED) {
         wifi_event_ap_staconnected_t *event = (wifi_event_ap_staconnected_t *) event_data;
+        if (s_sta_count < 255) {
+            s_sta_count++;
+        }
         DEBUG_PRINT_LOCAL("station" MACSTR "join, AID=%d", MAC2STR(event->mac), event->aid);
 
     } else if (event_id == WIFI_EVENT_AP_STADISCONNECTED) {
         wifi_event_ap_stadisconnected_t *event = (wifi_event_ap_stadisconnected_t *) event_data;
+        if (s_sta_count > 0) {
+            s_sta_count--;
+        }
         DEBUG_PRINT_LOCAL("station" MACSTR "leave, AID=%d", MAC2STR(event->mac), event->aid);
     }
 }
@@ -275,6 +287,7 @@ void wifiInit(void)
     if (isInit) {
         return;
     }
+    s_sta_count = 0;
     const size_t password_len = strlen(WIFI_PWD);
     const size_t base_ssid_len = strlen(CONFIG_WIFI_BASE_SSID);
     if (base_ssid_len == 0 || base_ssid_len > 16) {
@@ -358,9 +371,9 @@ void wifiInit(void)
     espnow_ctrl_responder_data(espnow_ctrl_data_cb);
 #endif
     esp_netif_ip_info_t ip_info = {
-        .ip.addr = ipaddr_addr("192.168.43.42"),
+        .ip.addr = ipaddr_addr("192.168.10.1"),
         .netmask.addr = ipaddr_addr("255.255.255.0"),
-        .gw.addr      = ipaddr_addr("192.168.43.42"),
+        .gw.addr      = ipaddr_addr("192.168.10.1"),
     };
     ESP_ERROR_CHECK(esp_netif_dhcps_stop(ap_netif));
     ESP_ERROR_CHECK(esp_netif_set_ip_info(ap_netif, &ip_info));

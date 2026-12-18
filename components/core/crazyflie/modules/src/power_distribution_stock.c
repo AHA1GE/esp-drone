@@ -65,6 +65,11 @@ void powerDistributionInit(void)
   motorInitSucceeded = motorsInit(platformConfigGetMotorMapping());
 }
 
+void powerDistributionSetIdleThrust(uint32_t thrust)
+{
+  idleThrust = limitUint16(thrust);
+}
+
 bool powerDistributionTest(void)
 {
   bool pass = motorInitSucceeded;

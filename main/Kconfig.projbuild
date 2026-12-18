@@ -527,6 +527,17 @@ menu "ESPDrone Config"
             int "ToF-loss open-loop auto-land timeout (ms)"
             range 3000 15000
             default 8000
+
+        config FLIGHT_MODE_ARM_IDLE_THRUST
+            int "Arm idle motor thrust (16-bit thrust units, 0-65535)"
+            range 0 20000
+            default 8000
+            help
+                While armed, every motor is clamped to at least this thrust so
+                all four motors spin at the lowest duty as a visible indication
+                that the motors can spin. Disarm still stops all motors
+                immediately. 16-bit thrust maps to 8-bit PWM duty via >> 8
+                (e.g. 8000 -> about 12% duty).
     endmenu
 
 endmenu

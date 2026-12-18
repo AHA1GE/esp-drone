@@ -33,6 +33,7 @@
 #include "flashlog.h"
 #include "flight_mode.h"
 #include "web_ui.h"
+#include "tello_api.h"
 #define DEBUG_MODULE "APP_MAIN"
 #include "debug_cf.h"
 
@@ -65,6 +66,7 @@ void app_main()
      * tasks wait for the system/network to come up. */
     flight_mode_init();
     web_ui_start();
+    tello_api_start();
 
     /*launch the system task */
     systemLaunch();

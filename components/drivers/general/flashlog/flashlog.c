@@ -24,6 +24,21 @@ static const char *TAG = "FLASHLOG";
 static const esp_partition_t *s_part;
 static QueueHandle_t s_queue;
 static bool s_ready;
+static volatile uint8_t s_diag[3];
+
+void flashLogSetDiag(uint8_t d0, uint8_t d1, uint8_t d2)
+{
+    s_diag[0] = d0;
+    s_diag[1] = d1;
+    s_diag[2] = d2;
+}
+
+void flashLogFillReserved(uint8_t out[3])
+{
+    out[0] = s_diag[0];
+    out[1] = s_diag[1];
+    out[2] = s_diag[2];
+}
 
 static void rawTx(const uint8_t *data, size_t len)
 {

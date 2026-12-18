@@ -32,6 +32,8 @@ void powerDistributionInit(void);
 bool powerDistributionTest(void);
 void powerDistribution(const control_t *control);
 void powerStop();
+/* Minimum thrust floor applied to every motor while armed. 0 disables it. */
+void powerDistributionSetIdleThrust(uint32_t thrust);
 
 
 #endif //__POWER_DISTRIBUTION_H__

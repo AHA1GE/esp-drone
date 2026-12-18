@@ -395,10 +395,9 @@ code{font-family:var(--mono);font-size:.92em}
 
   <section class="panel actionbox" aria-label="Safety controls">
     <div class="action-grid">
-      <button type="button" id="btnUnlock" class="btn btn-unlock" title="Arm motors (firmware validates sticks, sensors and link)"><span class="btn-main">Unlock</span><span class="btn-sub">arm motors</span></button>
-      <button type="button" id="btnLock" class="btn btn-lock" title="Stop all motors immediately (always available)"><span class="btn-main">Lock</span><span class="btn-sub">stop motors</span></button>
-      <button type="button" id="btnTakeover" class="btn btn-takeover" title="Take over: kill Tello text API, cancel its active command and force Absolute Position hold"><span class="btn-main">Take over</span><span class="btn-sub">kill text API</span></button>
-      <button type="button" id="btnRestart" class="btn btn-restart" disabled title="Re-enable the Tello text API (new Tello command handshake required)"><span class="btn-main">Restart Text API</span><span class="btn-sub">re-enable SDK</span></button>
+      <button type="button" id="btnArm" class="btn btn-unlock" title="Arm motors: all motors spin at the lowest duty (idle). Firmware validates sticks, sensors and link."><span class="btn-main">Arm</span><span class="btn-sub">idle spin</span></button>
+      <button type="button" id="btnDisarm" class="btn btn-lock" title="Disarm: stop all motors immediately (always available)"><span class="btn-main">Disarm</span><span class="btn-sub">stop motors</span></button>
+      <button type="button" id="btnTextApi" class="btn btn-takeover" title="Control the Tello text API"><span class="btn-main" id="btnTextApiMain">Kill text API</span><span class="btn-sub" id="btnTextApiSub">stop UDP API</span></button>
     </div>
     <p class="msg info" id="msgLine" role="status" aria-live="polite">Connecting to drone…</p>
   </section>
@@ -408,7 +407,7 @@ code{font-family:var(--mono);font-size:.92em}
     <div class="tel-grid">
       <div class="cell" title="WebSocket / telemetry link status"><span class="k">Link</span><span class="v" id="vLink">—</span></div>
       <div class="cell" title="Current flight mode (firmware state)"><span class="k">Mode</span><span class="v" id="vMode">—</span></div>
-      <div class="cell" title="Motor arm state: ARMED or LOCKED"><span class="k">Armed</span><span class="v" id="vArmed">—</span></div>
+      <div class="cell" title="Motor arm state: ARMED or DISARMED"><span class="k">Armed</span><span class="v" id="vArmed">—</span></div>
       <div class="cell" title="Auto-land state and fault reason (sensor / link)"><span class="k">Auto-land</span><span class="v" id="vAuto">—</span></div>
       <div class="cell" title="KILLED = text API disabled; ACTIVE = Tello SDK session active; IDLE = enabled, no session"><span class="k">Text API</span><span class="v" id="vText">—</span></div>
       <div class="cell" title="FLYING / READY / NOT RDY from firmware"><span class="k">Flight</span><span class="v" id="vFlight">—</span></div>
@@ -421,6 +420,7 @@ code{font-family:var(--mono);font-size:.92em}
       <div class="cell" title="Relative position Y (m)"><span class="k">Y (m)</span><span class="v" id="vY">—</span></div>
       <div class="cell" title="Relative position Z / height (m); ToF (m) is measured height"><span class="k">Height Z (m)</span><span class="v" id="vZ">—</span></div>
       <div class="cell" title="Time-of-flight measured height (m)"><span class="k">ToF (m)</span><span class="v" id="vTof">—</span></div>
+      <div class="cell" title="Drone battery voltage (V)"><span class="k">Battery</span><span class="v" id="vBatt">—</span></div>
       <div class="cell span2" title="Sensor validity; hardware presence gates Height/Position, invalid readings use takeoff grace then force-land"><span class="k">Sensors (ToF / Flow)</span><span class="v" id="vSensors">—</span></div>
       <div class="cell span2" title="Velocity x / y / z (m/s); shows — when firmware omits the fields"><span class="k">Velocity x / y / z (m/s)</span><span class="v" id="vVel">—</span></div>
     </div>
@@ -441,7 +441,7 @@ code{font-family:var(--mono);font-size:.92em}
       <li>Sticks are absolute-position touch pads and spring back on release. Left-stick rest: <b>bottom</b> in Angle mode (thr −1), <b>center</b> in Height/Position (thr 0); yaw, pitch and roll rest at center.</li>
       <li>In Angle mode, throttle maps directly to thrust: bottom ≈ low/zero thrust, center ≈ mid thrust, top = high. In Height/Position, throttle center holds, up/down requests climb/descent.</li>
       <li>In-flight switching into Angle while armed and flying <b>keeps the current throttle value</b> instead of dropping to the bottom; other axes recenter. All mode switches send sticks immediately.</li>
-      <li>After such a handover into Angle, the held value becomes the throttle rest (<b>hold X.XX</b>) until touchdown or Lock: hold throttle low to descend, or press Lock. The same safe hold applies if the page reconnects while armed and flying in Angle; on the ground or when disarmed Angle throttle rest is always bottom (−1).</li>
+      <li>After such a handover into Angle, the held value becomes the throttle rest (<b>hold X.XX</b>) until touchdown or Disarm: hold throttle low to descend, or press Disarm. The same safe hold applies if the page reconnects while armed and flying in Angle; on the ground or when disarmed Angle throttle rest is always bottom (−1).</li>
       <li>In-flight switching into Height or Position recenters throttle to 0 (hold height) and all other axes to center.</li>
     </ul>
 
@@ -455,23 +455,24 @@ code{font-family:var(--mono);font-size:.92em}
       <li>Sensor chips: <b>OK</b> = valid reading; <b>WARN</b> = hardware detected but reading currently invalid (takeoff grace; force-land if it persists); <b>FAIL</b> = hardware not detected (assisted mode gated).</li>
     </ul>
 
-    <h3>Arm — Unlock / Lock</h3>
+    <h3>Arm / Disarm</h3>
     <ul>
-      <li><b>Lock</b> is always clickable and immediate: all motors stop. Arm state is explicit and never auto-rearms after Lock or a failsafe.</li>
-      <li><b>Unlock</b> is validated by firmware: in Angle mode lower throttle to bottom and center yaw/pitch/roll; in Height/Position center both sticks. The line under the buttons shows the live stick-gate hint and the server's rejection reason.</li>
+      <li><b>Arm</b> spools all four motors at the lowest duty (idle spin) to show the motors can spin now. Firmware validates sticks, sensors and link first: in Angle mode lower throttle to bottom and center yaw/pitch/roll; in Height/Position center both sticks. The line under the buttons shows the live stick-gate hint and the server's rejection reason.</li>
+      <li><b>Disarm</b> is always clickable and immediate: all motors stop. Do not disarm in flight — link loss, Take over and Wi-Fi loss all land the drone automatically instead of cutting motors.</li>
     </ul>
 
-    <h3>Take over / Restart Text API</h3>
+    <h3>Text API button</h3>
     <ul>
-      <li><b>Take over</b> kills the Tello text API, stops accepting its commands, cancels any active Tello command and forces Absolute Position hold. Text API stays killed until Restart Text API.</li>
-      <li><b>Restart Text API</b> re-enables the text API; a new Tello <code>command</code> handshake is then required to re-enter SDK mode.</li>
+      <li>One context-sensitive button: <b>Kill text API</b> (API running, no SDK session yet) stops the Tello UDP API; <b>Take over</b> (SDK session active after <code>command</code>) stops the API, cancels the active Tello command and lands the drone; <b>Start Tello API</b> (API stopped) lands the drone first if needed, then re-enables the API — a new Tello <code>command</code> handshake is required to enter SDK mode.</li>
+      <li>Tello clients always get Absolute Position behavior. While a Tello session is active, web sticks/mode/arm are ignored; use Disarm only as an emergency stop or Take over to land.</li>
+      <li>Only the first browser to open this page gets control; other visitors receive a hint only. Tello SDK clients are not distinguished and work as usual.</li>
     </ul>
 
     <h3>Keyboard (desktop)</h3>
     <p><kbd>W</kbd>/<kbd>S</kbd> throttle · <kbd>A</kbd>/<kbd>D</kbd> yaw · <kbd>↑</kbd>/<kbd>↓</kbd> pitch · <kbd>←</kbd>/<kbd>→</kbd> roll. Holding a key deflects that axis; releasing springs back to the mode's rest position. In Angle mode <kbd>W</kbd> commands full thrust and releasing returns to the bottom; <kbd>S</kbd> is already at the bottom. Keyboard input is ignored while this page is hidden, disconnected, or this help sheet is open.</p>
 
     <h3>Failsafe &amp; link</h3>
-    <p>Hiding, backgrounding or leaving this page immediately stops stick frames and closes the WebSocket; if armed, firmware auto-lands after 3 s without a stick/link heartbeat. When the page becomes visible again it reconnects and follows the drone's current state. The text-API kill state stays in effect until Restart Text API. Requires the phone to stay on the drone's Wi-Fi AP; no internet is used.</p>
+    <p>Hiding, backgrounding or leaving this page immediately stops stick frames and closes the WebSocket; if armed, firmware auto-lands after 3 s without a stick/link heartbeat. Disconnecting the last Wi-Fi client also auto-lands the drone if airborne (and disarms it if on the ground). When the page becomes visible again it reconnects and follows the drone's current state. If the page closes while the text API was stopped, the API returns to its default running state (Tello SDK can activate control again). Only the first page visitor controls the drone; Tello SDK clients work as usual. Requires the phone to stay on the drone's Wi-Fi AP; no internet is used.</p>
     <p>Telemetry comes from firmware at ~10 Hz. Missing or unknown fields are shown as —. The page tolerates missing velocities and malformed/unknown messages.</p>
   </div>
 </div>
@@ -494,6 +495,7 @@ code{font-family:var(--mono);font-size:.92em}
   var LINK_SHOW_MS = 2500;
   var LINK_CLOSE_MS = 4000;
   var RECONNECT_MS = 1000;
+  var HINT_RETRY_MS = 1000;
   var HANDSHAKE_MS = 700;
   var MODE_ACK_GRACE_MS = 800;
   var REASON_TEXT = {
@@ -507,7 +509,15 @@ code{font-family:var(--mono);font-size:.92em}
     tof_unavailable: 'ToF sensor unavailable',
     tof_not_detected: 'ToF hardware not detected',
     flow_not_detected: 'flow hardware not detected',
-    flow_unavailable: 'flow sensor unavailable'
+    flow_unavailable: 'flow sensor unavailable',
+    wifi_disconnected: 'no Wi-Fi client connected',
+    text_api_stopped: 'text API is stopped',
+    text_api_active: 'Tello SDK session is active — use Take over or Disarm',
+    not_in_sdk_mode: 'Tello SDK mode not active',
+    already_flying: 'drone is already flying',
+    not_flying: 'drone is not flying',
+    not_position_mode: 'Absolute Position mode not active',
+    out_of_range: 'target outside height or distance limits'
   };
   var KEYMAP = { KeyW: 'w', KeyS: 's', KeyA: 'a', KeyD: 'd', ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
   var KEYMAP_FALLBACK = { w: 'w', s: 's', a: 'a', d: 'd', arrowup: 'up', arrowdown: 'down', arrowleft: 'left', arrowright: 'right' };
@@ -533,7 +543,8 @@ code{font-family:var(--mono);font-size:.92em}
   var pendingSince = 0;
   var pendingAcked = false;
   var ackedAt = 0;
-  var restartRequested = false;
+  var pendingTextApiAction = null;
+  var hintReason = null;
   var feedback = null;
   var feedbackTimer = null;
 
@@ -546,10 +557,10 @@ code{font-family:var(--mono);font-size:.92em}
   var st = {
     mode: null, armed: null, auto_land: null, land_reason: null,
     text_api_killed: null, text_api_session_active: null,
-    flying: null, ready: null, tof_valid: null, flow_valid: null,
+    flying: null, ready: null, wifi_connected: null, tof_valid: null, flow_valid: null,
     tof_present: null, flow_present: null,
     roll: null, pitch: null, yaw: null, x: null, y: null, z: null,
-    vx: null, vy: null, vz: null, tof: null, max_height_m: null,
+    vx: null, vy: null, vz: null, tof: null, battery_v: null, max_height_m: null,
     heartbeat_age_ms: null, heartbeat_ok: null
   };
 
@@ -620,6 +631,10 @@ code{font-family:var(--mono);font-size:.92em}
   function landReasonShort(r) {
     if (r === 1) return 'SENSOR';
     if (r === 2) return 'LINK';
+    if (r === 3) return 'WIFI';
+    if (r === 4) return 'TAKEOVER';
+    if (r === 5) return 'TELLO';
+    if (r === 6) return 'API START';
     if (r === 0) return 'ON';
     if (r === null || r === undefined) return 'ON';
     return 'FAULT ' + r;
@@ -627,6 +642,10 @@ code{font-family:var(--mono);font-size:.92em}
   function landReasonLong(r) {
     if (r === 1) return 'sensor fault (ToF/flow)';
     if (r === 2) return 'link / heartbeat loss';
+    if (r === 3) return 'Wi-Fi client disconnected';
+    if (r === 4) return 'Take over';
+    if (r === 5) return 'Tello land';
+    if (r === 6) return 'Start Tello API';
     if (r === 0) return 'auto-land engaged';
     if (r === null || r === undefined) return 'auto-land engaged';
     return 'fault reason ' + r;
@@ -670,6 +689,7 @@ code{font-family:var(--mono);font-size:.92em}
     return { ok: false, text: 'To arm: center both sticks.' };
   }
   function computeHint() {
+    if (hintReason) return { text: 'Another device is controlling this drone — open this page on the controller device. This page is a hint only.', kind: 'warn' };
     if (suspended || document.visibilityState === 'hidden') return { text: 'Paused while page is hidden.', kind: 'info' };
     if (!isOpen()) {
       if (navigator.onLine === false) return { text: 'No network — join the drone Wi-Fi AP.', kind: 'error' };
@@ -677,11 +697,17 @@ code{font-family:var(--mono);font-size:.92em}
       return { text: 'Connecting to drone…', kind: 'info' };
     }
     if (!stateSynced) return { text: 'Waiting for telemetry…', kind: 'info' };
-    if (st.armed === true) {
-      if (st.auto_land === true) return { text: 'Auto-land active — Lock stops motors.', kind: 'error' };
-      return { text: st.flying === true ? 'Armed & flying — Lock stops motors immediately.' : 'Armed — Lock stops motors immediately.', kind: 'warn' };
+    if (st.text_api_session_active === true && st.text_api_killed !== true) {
+      return { text: 'Tello SDK session active — web control disabled; press Take over to stop API and land.', kind: 'warn' };
     }
-    if (st.auto_land === true) return { text: 'Auto-land active — Lock only until state clears.', kind: 'warn' };
+    if (st.text_api_killed === true) {
+      return { text: 'Text API stopped — manual flight available; press Start Tello API to re-enable the SDK.', kind: 'info' };
+    }
+    if (st.armed === true) {
+      if (st.auto_land === true) return { text: 'Auto-land active — Disarm stops motors.', kind: 'error' };
+      return { text: st.flying === true ? 'Armed & flying — Disarm stops motors immediately.' : 'Armed (idle spin) — Disarm stops motors immediately.', kind: 'warn' };
+    }
+    if (st.auto_land === true) return { text: 'Auto-land active — Disarm only until state clears.', kind: 'warn' };
     var gate = stickGate();
     if (!gate.ok) return { text: gate.text, kind: 'warn' };
     if (mode === 1 && st.tof_present === false) return { text: 'ToF hardware not detected — Height mode unavailable.', kind: 'error' };
@@ -690,10 +716,10 @@ code{font-family:var(--mono);font-size:.92em}
     if (mode === 2 && !(st.tof_valid === true && st.flow_valid === true)) return { text: 'ToF/flow reading invalid — takeoff grace active; firmware force-lands if not acquired.', kind: 'warn' };
     if (st.heartbeat_ok === false) {
       if (st.heartbeat_age_ms === null || st.heartbeat_age_ms >= 60000) return { text: 'Waiting for first heartbeat…', kind: 'info' };
-      return { text: 'Heartbeat unhealthy — Unlock may be refused.', kind: 'warn' };
+      return { text: 'Heartbeat unhealthy — Arm may be refused.', kind: 'warn' };
     }
     if (st.ready === false) return { text: 'Flight controller not ready.', kind: 'warn' };
-    return { text: 'Sticks in safe position — ready to Unlock.', kind: 'ok' };
+    return { text: 'Sticks in safe position — ready to Arm.', kind: 'ok' };
   }
   function renderFeedback() {
     var t = now();
@@ -787,7 +813,7 @@ code{font-family:var(--mono);font-size:.92em}
     try { ws.send(text); return true; } catch (e) { return false; }
   }
   function sendSticksNow() {
-    if (!isOpen()) return;
+    if (!isOpen() || hintReason) return;
     lastStickSendAt = now();
     sendRaw('sticks ' + f3(sticks.thr) + ' ' + f3(sticks.yaw) + ' ' + f3(sticks.pitch) + ' ' + f3(sticks.roll));
   }
@@ -923,8 +949,27 @@ code{font-family:var(--mono);font-size:.92em}
       try {
         if (msg.type === 'state') handleState(msg);
         else if (msg.type === 'ack') handleAck(msg);
+        else if (msg.type === 'hint') handleHint(msg);
       } catch (e) { /* ignore malformed frame */ }
     }
+  }
+  function handleHint(msg) {
+    hintReason = (msg && typeof msg.reason === 'string' && msg.reason) ? msg.reason : 'another_controller';
+    stopSticksLoop();
+    clearHandshakeTimer();
+    clearReconnectTimer();
+    dropFeedback();
+    stateSynced = false;
+    pendingMode = null; pendingFrom = null; pendingAcked = false;
+    pendingTextApiAction = null;
+    clearInputs();
+    recomputeSticks();
+    detachSocket();
+    wsState = 'hint';
+    render();
+    /* Keep showing the hint, but retry periodically: if the previous owner
+     * page disappears or is stale, this page can become the owner. */
+    scheduleReconnect();
   }
   function handleState(msg) {
     lastStateAt = now();
@@ -939,6 +984,7 @@ code{font-family:var(--mono);font-size:.92em}
     st.text_api_session_active = toBool(msg.text_api_session_active);
     st.flying = toBool(msg.flying);
     st.ready = toBool(msg.ready);
+    st.wifi_connected = toBool(msg.wifi_connected);
     st.tof_valid = toBool(msg.tof_valid);
     st.flow_valid = toBool(msg.flow_valid);
     st.tof_present = toBool(msg.tof_present);
@@ -953,6 +999,7 @@ code{font-family:var(--mono);font-size:.92em}
     st.vy = toNum(msg.vy);
     st.vz = toNum(msg.vz);
     st.tof = toNum(msg.tof);
+    st.battery_v = toNum(msg.battery_v);
     st.max_height_m = toNum(msg.max_height_m);
     var hb = toInt(msg.heartbeat_age_ms);
     st.heartbeat_age_ms = hb !== null && hb < 0 ? 0 : hb;
@@ -961,9 +1008,10 @@ code{font-family:var(--mono);font-size:.92em}
 
     if (!stateSynced) { onFirstState(); return; }
 
-    if (st.text_api_killed === false && restartRequested === true) {
-      restartRequested = false;
-      setFeedback('Text API restarted — send Tello "command" to enter SDK mode.', 'ok', 6000);
+    if (st.text_api_session_active === true && st.text_api_killed !== true) {
+      /* Tello SDK owns control: drop any local stick deflection. */
+      clearInputs();
+      recomputeSticks();
     }
     applyServerMode(st.mode);
     syncThrottleHold();
@@ -971,10 +1019,12 @@ code{font-family:var(--mono);font-size:.92em}
   }
   function onFirstState() {
     stateSynced = true;
+    hintReason = null;
     clearHandshakeTimer();
+    clearReconnectTimer();
     dropFeedback();
     pendingMode = null; pendingFrom = null; pendingAcked = false;
-    restartRequested = false;
+    pendingTextApiAction = null;
     var target = st.mode !== null ? st.mode : mode;
     var armedFlying = st.armed === true && st.flying === true;
     mode = target;
@@ -1001,29 +1051,28 @@ code{font-family:var(--mono);font-size:.92em}
       if (!ok) setFeedback('Stick packet rejected' + (reason ? ': ' + reason : '.'), 'error');
       return;
     }
-    if (norm === 'unlock') {
-      if (ok) setFeedback('Unlocked — motors armed.', 'ok');
-      else setFeedback('Unlock rejected: ' + (reason || 'no reason given'), 'error', 9000);
+    if (norm === 'arm') {
+      if (ok) setFeedback('Armed — motors spinning at idle.', 'ok');
+      else setFeedback('Arm rejected: ' + (reason || 'no reason given'), 'error', 9000);
       return;
     }
-    if (norm === 'lock') {
-      if (ok) setFeedback('Locked — motors stopped.', 'ok');
-      else setFeedback('Lock rejected: ' + (reason || 'no reason given'), 'error', 9000);
+    if (norm === 'disarm') {
+      if (ok) setFeedback('Disarmed — motors stopped.', 'ok');
+      else setFeedback('Disarm rejected: ' + (reason || 'no reason given'), 'error', 9000);
       return;
     }
-    if (norm === 'takeover') {
-      if (ok) setFeedback('Take over sent — text API killed.', 'ok', 5000);
-      else setFeedback('Take over rejected: ' + (reason || 'no reason given'), 'error', 9000);
-      return;
-    }
-    if (norm === 'restartapi' || norm === 'restart') {
+    if (norm === 'textapibtn') {
+      var act = pendingTextApiAction;
+      pendingTextApiAction = null;
       if (ok) {
-        if (st.text_api_killed === true) setFeedback('Restart Text API requested — waiting for text API to return…', 'info', 6000);
-        else if (!feedback) setFeedback('Restart Text API accepted.', 'ok');
+        if (act === 'kill') setFeedback('Text API stopped.', 'ok', 5000);
+        else if (act === 'takeover') setFeedback('Take over — text API stopped; landing the drone…', 'ok', 6000);
+        else if (act === 'start') setFeedback('Start Tello API requested — landing first if needed…', 'info', 6000);
+        else setFeedback('Text API updated.', 'ok', 5000);
       } else {
-        restartRequested = false;
-        setFeedback('Restart Text API rejected: ' + (reason || 'no reason given'), 'error', 9000);
+        setFeedback('Text API action rejected: ' + (reason || 'no reason given'), 'error', 9000);
       }
+      render();
       return;
     }
     if (!ok) setFeedback('Command "' + (rawCmd || '?') + '" rejected' + (reason ? ': ' + reason : '.'), 'error', 7000);
@@ -1062,20 +1111,21 @@ code{font-family:var(--mono);font-size:.92em}
   function renderHeader() {
     var armTxt, armCls;
     if (st.armed === true) { armTxt = 'ARMED'; armCls = 'armed'; }
-    else if (st.armed === false) { armTxt = 'LOCKED'; armCls = 'locked'; }
+    else if (st.armed === false) { armTxt = 'DISARMED'; armCls = 'locked'; }
     else { armTxt = 'SYNC'; armCls = 'unknown'; }
     if (!isOpen() && hasState) armCls += ' stale';
     var armWant = 'badge arm-badge ' + armCls;
     setText(el.armBadge, armTxt);
     if (el.armBadge.className !== armWant) el.armBadge.className = armWant;
-    el.armBadge.title = st.armed === true ? 'Motors armed' : (st.armed === false ? 'Motors locked' : 'Waiting for telemetry');
+    el.armBadge.title = st.armed === true ? 'Motors armed (idle spin or flying)' : (st.armed === false ? 'Motors disarmed' : 'Waiting for telemetry');
     renderLink();
   }
   function renderLink() {
     var open = isOpen();
     var t = now();
     var kind, text;
-    if (suspended || document.visibilityState === 'hidden') { kind = 'idle'; text = 'Paused'; }
+    if (hintReason) { kind = 'warn'; text = 'Hint only'; }
+    else if (suspended || document.visibilityState === 'hidden') { kind = 'idle'; text = 'Paused'; }
     else if (open) {
       if (stateSynced && lastStateAt) {
         if (t - lastStateAt < 1500) { kind = 'ok'; text = 'Connected'; }
@@ -1098,7 +1148,9 @@ code{font-family:var(--mono);font-size:.92em}
     var t = now();
     var open = isOpen();
     var kind = '', text = '';
-    if (suspended || document.visibilityState === 'hidden') {
+    if (hintReason) {
+      kind = 'warn'; text = 'Another device is controlling this drone — this page is a hint only. Open the page on that device.';
+    } else if (suspended || document.visibilityState === 'hidden') {
       /* hidden */
     } else if (!open) {
       if (wsState === 'connecting' || wsState === 'idle') { kind = 'info'; text = 'Connecting to drone…'; }
@@ -1109,9 +1161,11 @@ code{font-family:var(--mono);font-size:.92em}
     } else if (t - lastStateAt > LINK_SHOW_MS) {
       kind = 'bad'; text = 'No telemetry — link may be down; reconnecting…';
     } else if (st.auto_land === true) {
-      kind = 'bad'; text = 'Auto-land active: ' + landReasonLong(st.land_reason) + '. Press Lock to stop motors.';
+      kind = 'bad'; text = 'Auto-land active: ' + landReasonLong(st.land_reason) + '. Press Disarm only as an emergency stop.';
     } else if (st.text_api_killed === true) {
-      kind = 'warn'; text = 'Text API killed — Tello SDK disabled. Press Restart Text API to re-enable.';
+      kind = 'warn'; text = 'Text API stopped — Tello SDK disabled. Press Start Tello API to re-enable.';
+    } else if (st.text_api_session_active === true) {
+      kind = 'warn'; text = 'Tello SDK session active — web control disabled. Press Take over to stop the API and land.';
     }
     var showBanner = !!text;
     if (el.app.classList.contains('has-banner') !== showBanner) el.app.classList.toggle('has-banner', showBanner);
@@ -1150,20 +1204,23 @@ code{font-family:var(--mono);font-size:.92em}
   function renderModes() {
     var ready = controlReady();
     var p = pendingMode;
+    var session = st.text_api_session_active === true && st.text_api_killed !== true;
     for (var i = 0; i < el.modeBtns.length; i++) {
       var btn = el.modeBtns[i];
       var m = Number(btn.dataset.mode);
       var active = mode === m;
       var pending = p === m;
       var ok = isModeAvailable(m);
-      var disabled = !ready || !ok || p !== null;
+      var disabled = !ready || !ok || p !== null || session || !!hintReason;
       if (btn.disabled !== disabled) btn.disabled = disabled;
       if (btn.classList.contains('active') !== active) btn.classList.toggle('active', active);
       if (btn.classList.contains('pending') !== pending) btn.classList.toggle('pending', pending);
       if (btn.classList.contains('unavailable') !== !ok) btn.classList.toggle('unavailable', !ok);
       btn.setAttribute('aria-pressed', active ? 'true' : 'false');
       var title;
-      if (!ok) title = MODE_FULL[m] + ' unavailable — ' + modeUnavailableWhy(m);
+      if (hintReason) title = 'Hint only — another device is controlling this drone';
+      else if (session) title = 'Tello SDK session active — use Take over to regain control';
+      else if (!ok) title = MODE_FULL[m] + ' unavailable — ' + modeUnavailableWhy(m);
       else if (!isOpen()) title = MODE_FULL[m] + ' — not connected';
       else if (p !== null) title = MODE_FULL[m] + ' — switching…';
       else title = 'Switch to ' + MODE_FULL[m] + ' mode';
@@ -1197,17 +1254,35 @@ code{font-family:var(--mono);font-size:.92em}
     var open = isOpen();
     var ready = controlReady();
     var armed = st.armed === true;
-    el.btnUnlock.disabled = !ready || armed;
-    el.btnUnlock.title = armed ? 'Already armed — use Lock to stop motors' : (!open ? 'Not connected' : 'Arm motors (firmware validates sticks, sensors and link)');
-    el.btnLock.disabled = false;
-    if (el.btnLock.classList.contains('urgent') !== armed) el.btnLock.classList.toggle('urgent', armed);
-    el.btnLock.title = armed ? 'STOP all motors immediately' : 'Stop all motors immediately (always available)';
-    el.btnTakeover.disabled = false;
-    var session = st.text_api_session_active === true;
-    if (el.btnTakeover.classList.contains('attention') !== session) el.btnTakeover.classList.toggle('attention', session);
     var killed = st.text_api_killed === true;
-    el.btnRestart.disabled = !killed;
-    el.btnRestart.title = killed ? 'Re-enable the Tello text API (new Tello "command" handshake required)' : 'Text API is not killed';
+    var session = st.text_api_session_active === true && !killed;
+    el.btnArm.disabled = !ready || armed || session;
+    el.btnArm.title = hintReason ? 'Hint only — another device is controlling this drone'
+      : session ? 'Tello SDK session active — use Take over to regain control'
+      : armed ? 'Already armed — use Disarm to stop motors'
+      : (!open ? 'Not connected' : 'Arm motors: all motors spin at the lowest duty (idle). Firmware validates sticks, sensors and link.');
+    el.btnDisarm.disabled = !open;
+    if (el.btnDisarm.classList.contains('urgent') !== armed) el.btnDisarm.classList.toggle('urgent', armed);
+    el.btnDisarm.title = armed ? 'Disarm: stop all motors immediately' : 'Disarm: stop all motors immediately (always available)';
+    el.btnTextApi.disabled = !ready || !!hintReason;
+    if (el.btnTextApi.classList.contains('attention') !== session) el.btnTextApi.classList.toggle('attention', session);
+    var mainTxt, subTxt, btnTitle;
+    if (killed) {
+      mainTxt = 'Start Tello API';
+      subTxt = 'land · start SDK';
+      btnTitle = 'Start the Tello text API (lands the drone first if needed; new Tello "command" handshake required)';
+    } else if (session) {
+      mainTxt = 'Take over';
+      subTxt = 'stop API · land';
+      btnTitle = 'Take over: stop the Tello text API, cancel its active command and land the drone';
+    } else {
+      mainTxt = 'Kill text API';
+      subTxt = 'stop UDP API';
+      btnTitle = 'Stop the Tello text API';
+    }
+    setText(el.btnTextApiMain, mainTxt);
+    setText(el.btnTextApiSub, subTxt);
+    el.btnTextApi.title = btnTitle;
   }
   function setVal(node, text, cls) {
     setText(node, text);
@@ -1233,7 +1308,7 @@ code{font-family:var(--mono);font-size:.92em}
     setVal(el.vMode, MODE_NAMES[mode], 'accent');
 
     if (st.armed === true) setVal(el.vArmed, 'ARMED', 'bad');
-    else if (st.armed === false) setVal(el.vArmed, 'LOCKED', 'ok');
+    else if (st.armed === false) setVal(el.vArmed, 'DISARMED', 'ok');
     else setVal(el.vArmed, '—', 'dim');
 
     if (st.auto_land === true) setVal(el.vAuto, landReasonShort(st.land_reason), 'bad');
@@ -1271,6 +1346,8 @@ code{font-family:var(--mono);font-size:.92em}
     setVal(el.vY, fnum(st.y, 2), '');
     setVal(el.vZ, fnum(st.z, 2), '');
     setVal(el.vTof, fnum(st.tof, 2), '');
+    if (st.battery_v === null) setVal(el.vBatt, '—', 'dim');
+    else setVal(el.vBatt, fnum(st.battery_v, 2) + ' V', st.battery_v < 3.5 ? 'bad' : (st.battery_v < 3.75 ? 'warn' : 'ok'));
 
     var tofState = sensorState(st.tof_present, st.tof_valid);
     var flowState = sensorState(st.flow_present, st.flow_valid);
@@ -1303,7 +1380,8 @@ code{font-family:var(--mono);font-size:.92em}
   function scheduleReconnect() {
     if (suspended || document.visibilityState === 'hidden') return;
     if (reconnectTimer !== null) return;
-    reconnectTimer = setTimeout(function () { reconnectTimer = null; connect(); }, RECONNECT_MS);
+    var delay = hintReason ? HINT_RETRY_MS : RECONNECT_MS;
+    reconnectTimer = setTimeout(function () { reconnectTimer = null; connect(); }, delay);
   }
   function connect() {
     if (suspended || document.visibilityState === 'hidden') return;
@@ -1389,6 +1467,7 @@ code{font-family:var(--mono);font-size:.92em}
     render();
   }
   function resume() {
+    if (hintReason) { render(); return; }
     if (document.visibilityState === 'hidden') return;
     if (ws && (ws.readyState === 0 || ws.readyState === 1)) { wsState = ws.readyState === 1 ? 'open' : 'connecting'; suspended = false; render(); return; }
     suspended = false;
@@ -1500,7 +1579,7 @@ code{font-family:var(--mono);font-size:.92em}
 
   // ---------- init ----------
   function cacheRefs() {
-    var ids = ['app', 'armBadge', 'linkBadge', 'linkText', 'banner', 'bannerText', 'modeDesc', 'tofChip', 'tofChipText', 'flowChip', 'flowChipText', 'padLeft', 'padRight', 'knobLeft', 'knobRight', 'restTag', 'leftVals', 'rightVals', 'btnUnlock', 'btnLock', 'btnTakeover', 'btnRestart', 'msgLine', 'telemetry', 'vLink', 'vMode', 'vArmed', 'vAuto', 'vText', 'vFlight', 'vHb', 'vRoll', 'vPitch', 'vYaw', 'vMaxH', 'vX', 'vY', 'vZ', 'vTof', 'vSensors', 'vVel', 'helpBtn', 'helpOverlay', 'helpClose'];
+    var ids = ['app', 'armBadge', 'linkBadge', 'linkText', 'banner', 'bannerText', 'modeDesc', 'tofChip', 'tofChipText', 'flowChip', 'flowChipText', 'padLeft', 'padRight', 'knobLeft', 'knobRight', 'restTag', 'leftVals', 'rightVals', 'btnArm', 'btnDisarm', 'btnTextApi', 'btnTextApiMain', 'btnTextApiSub', 'msgLine', 'telemetry', 'vLink', 'vMode', 'vArmed', 'vAuto', 'vText', 'vFlight', 'vHb', 'vRoll', 'vPitch', 'vYaw', 'vMaxH', 'vX', 'vY', 'vZ', 'vTof', 'vBatt', 'vSensors', 'vVel', 'helpBtn', 'helpOverlay', 'helpClose'];
     for (var i = 0; i < ids.length; i++) el[ids[i]] = $(ids[i]);
     el.modeBtns = Array.prototype.slice.call(document.querySelectorAll('.mode-btn'));
   }
@@ -1513,24 +1592,23 @@ code{font-family:var(--mono);font-size:.92em}
         if (!btn.disabled) requestMode(Number(btn.dataset.mode));
       });
     });
-    el.btnUnlock.addEventListener('click', function () {
-      if (el.btnUnlock.disabled) return;
+    el.btnArm.addEventListener('click', function () {
+      if (el.btnArm.disabled) return;
       clearFeedback();
-      sendCommand('unlock');
+      sendCommand('arm');
     });
-    el.btnLock.addEventListener('click', function () {
+    el.btnDisarm.addEventListener('click', function () {
+      if (el.btnDisarm.disabled) return;
       clearFeedback();
-      sendCommand('lock');
+      sendCommand('disarm');
     });
-    el.btnTakeover.addEventListener('click', function () {
+    el.btnTextApi.addEventListener('click', function () {
+      if (el.btnTextApi.disabled) return;
       clearFeedback();
-      sendCommand('takeover');
-    });
-    el.btnRestart.addEventListener('click', function () {
-      if (el.btnRestart.disabled) return;
-      clearFeedback();
-      restartRequested = true;
-      if (!sendCommand('restart_api')) restartRequested = false;
+      var killed = st.text_api_killed === true;
+      var session = st.text_api_session_active === true && !killed;
+      pendingTextApiAction = killed ? 'start' : (session ? 'takeover' : 'kill');
+      if (!sendCommand('text_api_btn')) pendingTextApiAction = null;
     });
 
     el.helpBtn.addEventListener('click', openHelp);

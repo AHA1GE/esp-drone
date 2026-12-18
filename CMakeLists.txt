@@ -13,6 +13,7 @@ list(APPEND EXTRA_COMPONENT_DIRS
      "${CMAKE_CURRENT_LIST_DIR}/components/drivers/general/flight_mode"
      "${CMAKE_CURRENT_LIST_DIR}/components/drivers/general/led"
      "${CMAKE_CURRENT_LIST_DIR}/components/drivers/general/motors"
+     "${CMAKE_CURRENT_LIST_DIR}/components/drivers/general/tello_api"
      "${CMAKE_CURRENT_LIST_DIR}/components/drivers/general/web_ui"
      "${CMAKE_CURRENT_LIST_DIR}/components/drivers/general/wifi"
      "${CMAKE_CURRENT_LIST_DIR}/components/drivers/i2c_bus"

@@ -29,6 +29,11 @@ void wifiInit(void);
 bool wifiTest(void);
 
 /**
+ * Number of stations currently associated with the SoftAP.
+ */
+uint8_t wifi_esp32_get_sta_count(void);
+
+/**
  * Get CRTP link data structure
  *
  * @return Address of the crtp link operations structure.
