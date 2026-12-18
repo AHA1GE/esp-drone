@@ -40,8 +40,13 @@ typedef struct __attribute__((packed)) {
  * kept intact until flashLogStart() begins a new capture session. */
 void flashLogInit(void);
 
-/* Start a new 60 s capture session (erases the previous log). Safe to call
- * repeatedly; only the first call starts the session. */
+/* Request a new 60 s capture on the next arm. Set by flight_mode when arming;
+ * the stabilizer calls flashLogStart() once setpoints start. Requesting does
+ * not erase the previous log until the new capture actually starts. */
+void flashLogRequestCapture(void);
+
+/* Start a requested capture session (erases the previous log). Safe to call
+ * repeatedly; only an active session or a pending request is honoured. */
 void flashLogStart(void);
 
 /* Enqueue one record (non-blocking). Records are accepted until
@@ -49,7 +54,8 @@ void flashLogStart(void);
 void flashLogRecord(const flashlog_record_t *rec);
 
 /* Diagnostic bytes copied into flashlog_record_t.reserved[3] of each sample:
- *   [0] active auto-land reason (0 = not auto-landing)
+ *   [0] bits 0-3: last auto-land reason (0 none, 1 sensor, 2 link, 3 Wi-Fi,
+ *                 4 take over, 5 Tello, 6 API start); bits 4-5: flight mode
  *   [1] flags: b0 armed, b1 auto_land, b2 tof_valid, b3 flow_valid,
  *              b4 sensor_bad, b5 link heartbeat ok, b6 text API session,
  *              b7 text API killed

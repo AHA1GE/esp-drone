@@ -23,8 +23,14 @@ static const char *TAG = "FLASHLOG";
 
 static const esp_partition_t *s_part;
 static QueueHandle_t s_queue;
-static bool s_ready;
+static volatile bool s_ready;
+static volatile bool s_capture_requested;
 static volatile uint8_t s_diag[3];
+
+void flashLogRequestCapture(void)
+{
+    s_capture_requested = true;
+}
 
 void flashLogSetDiag(uint8_t d0, uint8_t d1, uint8_t d2)
 {
@@ -67,6 +73,7 @@ static void flashLogWriterTask(void *arg)
 
     if (esp_partition_erase_range(s_part, 0, FLASHLOG_REGION_SIZE) != ESP_OK) {
         ESP_LOGE(TAG, "erase failed");
+        s_ready = false;
         vTaskDelete(NULL);
         return;
     }
@@ -89,6 +96,7 @@ static void flashLogWriterTask(void *arg)
                 esp_err_t err = esp_partition_write(s_part, flash_off, buf, buf_len);
                 if (err != ESP_OK) {
                     ESP_LOGE(TAG, "write failed at 0x%x: %s", (unsigned)flash_off, esp_err_to_name(err));
+                    s_ready = false;
                     vTaskDelete(NULL);
                     return;
                 }
@@ -106,6 +114,7 @@ static void flashLogWriterTask(void *arg)
             esp_err_t err = esp_partition_write(s_part, flash_off, buf, buf_len);
             if (err != ESP_OK) {
                 ESP_LOGE(TAG, "write failed at 0x%x: %s", (unsigned)flash_off, esp_err_to_name(err));
+                s_ready = false;
                 vTaskDelete(NULL);
                 return;
             }
@@ -131,6 +140,7 @@ static void flashLogWriterTask(void *arg)
     esp_partition_erase_range(s_part, FLASHLOG_HEADER_OFFSET, FLASHLOG_HEADER_SECTOR);
     esp_partition_write(s_part, FLASHLOG_HEADER_OFFSET, &hdr, sizeof(hdr));
     ESP_LOGI(TAG, "capture done: %u records, %u bytes", (unsigned)count, (unsigned)hdr.bytes);
+    s_ready = false;
     vTaskDelete(NULL);
 }
 
@@ -184,6 +194,10 @@ void flashLogStart(void)
     if (s_ready || s_part == NULL) {
         return;
     }
+    if (!s_capture_requested) {
+        return;
+    }
+    s_capture_requested = false;
     s_queue = xQueueCreate(FLASHLOG_QUEUE_LEN, sizeof(flashlog_record_t));
     if (s_queue == NULL) {
         ESP_LOGE(TAG, "queue alloc failed");

@@ -63,6 +63,7 @@ typedef struct {
     bool armed;
     bool auto_land;
     flight_land_reason_t land_reason;
+    flight_land_reason_t last_land_reason;
     bool text_api_killed;
     bool text_api_session_active;
     bool text_api_start_pending;
@@ -239,6 +240,7 @@ static void start_auto_land_locked(flight_land_reason_t reason, uint32_t now,
     }
     s_fm.auto_land = true;
     s_fm.land_reason = reason;
+    s_fm.last_land_reason = reason;
     s_fm.auto_land_start_ms = now;
     s_fm.auto_land_thrust_start = stabilizerGetLastThrust();
     s_fm.auto_land_z_target = clampf(s_fm.last_state.position.z, 0.0f, FM_HEIGHT_MAX_M);
@@ -306,6 +308,8 @@ static void arm_locked(uint32_t now)
     systemSetArmed(true);
     s_fm.auto_land = false;
     s_fm.land_reason = FLIGHT_LAND_REASON_NONE;
+    s_fm.last_land_reason = FLIGHT_LAND_REASON_NONE;
+    flashLogRequestCapture();
     s_fm.assisted_active = false;
     s_fm.flying = false;
     s_fm.sensor_bad = false;
@@ -824,7 +828,8 @@ static void flight_mode_task(void *arg)
         ready_now = s_fm.ready;
         uint32_t hb_age_diag = s_fm.link_seen ? (now - s_fm.last_link_ms) : 255u * 40u;
         bool hb_ok_diag = s_fm.link_seen && hb_age_diag < FM_LINK_TIMEOUT_MS;
-        uint8_t diag0 = s_fm.auto_land ? (uint8_t)s_fm.land_reason : 0;
+        uint8_t diag0 = ((uint8_t)s_fm.last_land_reason & 0x0F) |
+                        (((uint8_t)s_fm.mode & 0x03) << 4);
         uint8_t diag1 = (s_fm.armed ? 0x01 : 0) |
                         (s_fm.auto_land ? 0x02 : 0) |
                         (s_fm.tof_valid ? 0x04 : 0) |
